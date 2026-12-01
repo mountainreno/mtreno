@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.mountainrenovationandrepair.estimates.twa",
+        "sha256_cert_fingerprints": ["DF:1B:DB:4C:23:FD:65:83:2B:19:F7:AD:27:7D:09:AB:3B:44:06:F2:47:AB:8D:14:C3:56:42:23:4E:8F:55:FC"]
+      }
+    }]

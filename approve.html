@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your estimate</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1F3A5F">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=14">
+<style>
+main{max-width:860px}
+.hd{display:flex;gap:14px;align-items:center}
+header.co{background:#fff;color:#14202e;border-bottom:4px solid var(--navy)}
+.hd img{max-height:84px;max-width:200px}
+.hd .ct{color:#5b6878;font-size:13px}
+.meta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.meta small{display:block;color:var(--mute);font-size:12px;font-weight:600}
+@media(max-width:600px){.meta{grid-template-columns:minmax(0,1fr)}.list tr.sect{display:block}}
+</style>
+</head>
+<body>
+<header class="co" style="padding-bottom:16px"><div class="hd" id="hd"><b style="font-family:Archivo;font-size:18px">Estimate</b></div></header>
+<main id="app"><div class="empty">Loading your estimate…</div></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js?v=14"></script>
+<script src="common.js?v=14"></script>
+<script>
+{
+const {esc, money, num, fmtD, calc, custLines} = window.MRR;
+const $ = s => document.querySelector(s);
+const t = new URLSearchParams(location.search).get('t') || '';
+const cfg = window.MRR_CONFIG || {};
+const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {auth:{persistSession:false}});
+const fail = m => { $('#app').innerHTML = `<div class="card empty"><h2>${esc(m)}</h2><p>Please contact the company that sent you this link.</p></div>`; };
+
+async function go() {
+  if (t.length < 20) return fail('This link is not complete.');
+  const {data, error} = await sb.rpc('get_public_estimate', {t});
+  if (error) return fail('We couldn’t load this estimate right now.');
+  if (!data) return fail('This link is no longer active.');
+  const e = data.estimate, co = data.company || {}, c = calc(e), lines = custLines(e), isCO = e.kind === 'co', par = data.parent || {}, prior = (data.priorChanges || []).reduce((a, x) => a + calc(x).total, 0), orig = isCO ? calc(par).total : 0, word = isCO ? 'change order' : 'estimate';
+  document.title = `${e.no} · ${co.company || 'Estimate'}`;
+  $('#hd').innerHTML = `${co.logo ? `<img src="${esc(co.logo)}" alt="">` : ''}<div><b style="font-family:Archivo;font-size:18px;color:#1F3A5F">${esc(co.company || '')}</b><div class="ct">${esc(co.address || '')}</div><div class="ct">${esc([co.phone, co.email].filter(Boolean).join(' · '))}</div></div>`;
+  const done = e.status === 'Approved' || e.status === 'Declined';
+  const expired = !done && e.valid && e.valid < MRR.today();
+  $('#app').innerHTML = `
+  <div class="row"><h1>${isCO ? 'Change Order' : 'Estimate'} ${esc(e.no)}</h1><span class="sp"></span><span class="pill p-${esc(e.status)}">${esc(e.status === 'Sent' || e.status === 'Draft' ? 'Awaiting your approval' : e.status)}</span></div>
+  <div class="card sec"><div class="meta">
+    <div><small>Prepared for</small>${esc(data.customer || '')}</div>
+    <div><small>Job</small>${esc(isCO ? (par.title || '') : (e.title || ''))}<div class="note">${esc(e.addr || par.addr || '')}</div>${isCO ? `<div class="note">Changes estimate ${esc(par.no || '')}</div>` : ''}</div>
+    <div><small>Date</small>${esc(fmtD(e.date))}${e.valid ? `<div class="note">Valid until ${esc(fmtD(e.valid))}</div>` : ''}</div>
+  </div></div>
+  ${isCO ? `<div class="card sec"><h2>${esc(e.title || 'Change to the work')}</h2>${e.reason ? `<p style="white-space:pre-wrap">${esc(e.reason)}</p>` : ''}<p class="note">Schedule: ${num(e.days) ? (num(e.days) > 0 ? 'adds ' : 'removes ') + Math.abs(num(e.days)) + ' day' + (Math.abs(num(e.days)) === 1 ? '' : 's') : 'no change'}</p></div>` : ''}
+  ${MRR.itemsHTML(e)}
+  <div class="card sec">
+  <div style="max-width:320px;margin-left:auto" class="sec">
+   <div class="tl"><span>Subtotal</span><span>${money(c.sub)}</span></div>
+   ${c.disc ? `<div class="tl"><span>Discount</span><span>−${money(c.disc)}</span></div>` : ''}
+   <div class="tl"><span>Sales tax</span><span>${money(c.tax)}</span></div>
+   <div class="tl b" style="font-size:20px"><span>${isCO ? 'This change' : 'Total'}</span><span>${money(c.total)}</span></div>
+   ${isCO ? `<div class="tl sec"><span>Original estimate</span><span>${money(orig)}</span></div>${prior ? `<div class="tl"><span>Previously approved changes</span><span>${money(prior)}</span></div>` : ''}<div class="tl b"><span>New contract total</span><span>${money(orig + prior + c.total)}</span></div>` : ''}
+   ${!isCO && num(e.deposit) ? `<div class="tl"><span>Deposit to start (${esc(e.deposit)}%)</span><span>${money(c.dep)}</span></div>` : ''}
+  </div></div>
+  ${e.notes ? `<div class="card sec"><h3>Notes</h3><p style="white-space:pre-wrap">${esc(e.notes)}</p></div>` : ''}
+  ${e.terms ? `<div class="card sec"><h3>Terms</h3><p style="white-space:pre-wrap">${esc(e.terms)}</p></div>` : ''}
+  <div class="card sec" id="act">${done ? `<h2>${e.status === 'Approved' ? 'Approved — thank you!' : 'Declined'}</h2><p class="note">${esc(e.signedBy ? 'By ' + e.signedBy + ' · ' : '')}${esc(fmtD(e.respondedAt || e.approved))}</p>`
+   : expired ? `<h2>This estimate has expired</h2><p>Please contact ${esc(co.company || 'us')}${co.phone ? ' at ' + esc(co.phone) : ''} for an updated price.</p>`
+   : `<h2>Approve this ${word}</h2><p class="note">${isCO ? 'By signing, you approve this change order, including its price and schedule changes.' : 'By signing, you approve this estimate and authorize the work described above.'}</p>
+     <div class="sec"><label for="nm">Your full name</label><input id="nm" autocomplete="name" value="${esc(data.customer || '')}"></div>
+     <div class="sec"><label>Sign below with your finger or mouse</label><canvas class="sig" id="sig" aria-label="Signature pad"></canvas><button class="btn ghost sm" id="clr">Clear signature</button></div>
+     <div class="sec"><label for="msg">Message (optional)</label><textarea id="msg" placeholder="Any questions or notes for us"></textarea></div>
+     <div class="row sec"><button class="btn pri" id="ok" style="flex:1">Approve &amp; sign</button><button class="btn" id="no">Decline</button></div><p class="note" id="st"></p>`}</div>`;
+  if (done || expired) return;
+  const cv = $('#sig'), cx = cv.getContext('2d'); let drawn = false, dn = false;
+  let lastW = 0; const size = () => { const r = cv.getBoundingClientRect(), k = devicePixelRatio || 1; if (!r.width || Math.round(r.width) === lastW) return; lastW = Math.round(r.width);
+    let keep = null; if (drawn) { keep = document.createElement('canvas'); keep.width = cv.width; keep.height = cv.height; keep.getContext('2d').drawImage(cv, 0, 0); }
+    cv.width = r.width * k; cv.height = r.height * k; cx.setTransform(k, 0, 0, k, 0, 0); cx.lineWidth = 2.4; cx.lineCap = 'round'; cx.strokeStyle = '#14202e';
+    if (keep) cx.drawImage(keep, 0, 0, r.width, r.height); };
+  size(); addEventListener('resize', size);
+  const pt = ev => { const r = cv.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
+  cv.onpointerdown = ev => { dn = true; cv.setPointerCapture(ev.pointerId); cx.beginPath(); cx.moveTo(...pt(ev)); };
+  cv.onpointermove = ev => { if (!dn) return; cx.lineTo(...pt(ev)); cx.stroke(); drawn = true; };
+  cv.onpointerup = cv.onpointercancel = () => dn = false;
+  $('#clr').onclick = () => { cx.clearRect(0, 0, cv.width, cv.height); drawn = false; };
+  const send = async decision => {
+    const nm = $('#nm').value.trim();
+    if (!nm) { $('#st').textContent = 'Please type your name.'; $('#nm').focus(); return; }
+    if (decision === 'Approved' && !drawn) { $('#st').textContent = 'Please sign in the box above.'; return; }
+    $('#ok').disabled = $('#no').disabled = true; $('#st').textContent = 'Sending…';
+    const sigImg = decision === 'Approved' ? (() => { const o = document.createElement('canvas'); o.width = 600; o.height = 160; const ox = o.getContext('2d'); ox.fillStyle = '#fff'; ox.fillRect(0, 0, 600, 160); ox.drawImage(cv, 0, 0, 600, 160); return o.toDataURL('image/png'); })() : null;
+    const {data: okd, error} = await sb.rpc('respond_to_estimate', {t, decision, signer: nm, signature: sigImg, message: $('#msg').value});
+    if (error || !okd) { $('#st').textContent = 'Something went wrong — please try again, or call us.'; $('#ok').disabled = $('#no').disabled = false; return; }
+    go();
+  };
+  $('#ok').onclick = () => send('Approved');
+  $('#no').onclick = () => send('Declined');
+}
+go();
+}
+</script>
+</body>
+</html>

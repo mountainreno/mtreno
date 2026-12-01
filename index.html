@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MTreno</title>
+<meta name="theme-color" content="#1F3A5F">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MTreno">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=14">
+<style>header{padding-top:max(14px,env(safe-area-inset-top))}</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div><b style="font-size:20px;letter-spacing:.01em">MT<i style="font-style:normal;color:#E4572E">reno</i></b> <span id="coName">· Mountain Renovation and Repair</span></div><span id="sync"></span></div>
+  <nav id="nav" hidden>
+    <a href="#home">Dashboard</a><a href="#estimates">Estimates</a><a href="#workorders">Work orders</a><a href="#invoices">Invoices</a><a href="#customers">Customers</a><a href="#settings">Settings</a>
+  </nav>
+</header>
+<main id="app"><div class="empty">Loading…</div></main>
+<div id="layer"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js?v=14"></script>
+<script src="common.js?v=14"></script>
+<script src="app.js?v=14"></script>
+</body>
+</html>
