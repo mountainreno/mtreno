@@ -140,6 +140,13 @@ function srcCard() {
 }
 /* A–Z by customer name, then by number */
 const byCust = (x, y) => (custName(x.cust) || '\uffff').localeCompare(custName(y.cust) || '\uffff', 'en', {sensitivity: 'base'}) || String(x.no || '').localeCompare(String(y.no || ''), 'en', {numeric: true});
+/* Sort choice per list (remembered on this device) */
+const SORTS = {'name-az': 'Customer A → Z', 'name-za': 'Customer Z → A', 'no-asc': 'Number low → high', 'no-desc': 'Number high → low'};
+const sortOf = list => { try { return localStorage.getItem('mt_sort_' + list) || 'name-az'; } catch (e) { return 'name-az'; } };
+const sortCmp = list => { const s = sortOf(list), byNo = (x, y) => String(x.no || '').localeCompare(String(y.no || ''), 'en', {numeric: true});
+  return s === 'name-za' ? (x, y) => byCust(y, x) : s === 'no-asc' ? byNo : s === 'no-desc' ? (x, y) => byNo(y, x) : byCust; };
+const sortSel = list => `<label class="sortsel">Sort <select data-sort="${list}">${Object.entries(SORTS).map(([k, l]) => `<option value="${k}" ${sortOf(list) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+function bindSort(redraw) { document.querySelectorAll('[data-sort]').forEach(s => s.onchange = () => { try { localStorage.setItem('mt_sort_' + s.dataset.sort, s.value); } catch (e) {} redraw(); }); }
 const billed = e => !!(e.invoiceId || e.billedInMarkate);
 const estStatus = e => billed(e) ? 'Invoiced' : e.status;
 const cosFor = estId => recs('co').filter(c => c.estId === estId).sort((a, b) => (a.no || '').localeCompare(b.no || ''));
@@ -174,26 +181,26 @@ function invTable(a) { if (!a.length) return `<div class="empty">No invoices yet
 function bindRows() { document.querySelectorAll('[data-go]').forEach(r => r.onclick = () => location.hash = r.dataset.go); }
 function estimates() {
   const st = ['All','Open','Draft','Sent','Approved','Declined','Invoiced'];
-  let a = recs('est').sort((x, y) => (y.no || '').localeCompare(x.no || ''));
+  let a = recs('est').sort(sortCmp('est'));
   if (filt === 'Invoiced') a = a.filter(billed); else if (filt === 'Open') a = a.filter(e => ['Draft','Sent'].includes(e.status)); else if (filt !== 'All') a = a.filter(e => e.status === filt && !billed(e));
   if (q) a = a.filter(e => (e.no + ' ' + e.title + ' ' + custName(e.cust) + ' ' + e.addr).toLowerCase().includes(q.toLowerCase()));
   $('#app').innerHTML = `<div class="row"><h1>Estimates</h1><span class="sp"></span><button class="btn pri" id="newE">+ New estimate</button></div>
-  <div class="row sec"><div class="chips">${st.map(s => `<button class="chip ${s === filt ? 'on' : ''}" data-f="${s}">${s === 'Approved' ? 'Approved · not invoiced' : s === 'Open' ? 'Open (draft or sent)' : s}</button>`).join('')}</div><span class="sp"></span><input id="q" placeholder="Search customer, job, number" value="${esc(q)}" style="max-width:300px"></div>
+  <div class="row sec"><div class="chips">${st.map(s => `<button class="chip ${s === filt ? 'on' : ''}" data-f="${s}">${s === 'Approved' ? 'Approved · not invoiced' : s === 'Open' ? 'Open (draft or sent)' : s}</button>`).join('')}</div><span class="sp"></span>${sortSel('est')}<input id="q" placeholder="Search customer, job, number" value="${esc(q)}" style="max-width:300px"></div>
   <div class="card sec">${estTable(a)}</div>`;
-  $('#newE').onclick = () => newEstimate(); bindRows();
+  $('#newE').onclick = () => newEstimate(); bindRows(); bindSort(estimates);
   document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filt = b.dataset.f; estimates(); });
   const qi = $('#q'); qi.oninput = () => { q = qi.value; clearTimeout(qi.t); qi.t = setTimeout(() => { estimates(); const n = $('#q'); n.focus(); n.setSelectionRange(q.length, q.length); }, 250); };
 }
 let ifilt = 'All';
 function invoices() {
-  const m = today().slice(0, 7), all = recs('inv').sort(byCust);
+  const m = today().slice(0, 7), all = recs('inv').sort(sortCmp('inv'));
   const F = {All: () => true, Unpaid: i => invStatus(i) !== 'Paid', Overdue: i => invStatus(i) === 'Overdue', Paid: i => invStatus(i) === 'Paid', 'Paid this month': i => (i.payments || []).some(p => (p.date || '').startsWith(m))};
   const a = all.filter(F[ifilt] || F.All);
   const tot = ifilt === 'Paid this month' ? a.reduce((s, i) => s + (i.payments || []).filter(p => (p.date || '').startsWith(m)).reduce((x, p) => x + num(p.amount), 0), 0) : ifilt === 'Unpaid' || ifilt === 'Overdue' ? a.reduce((s, i) => s + calc(i).bal, 0) : a.reduce((s, i) => s + calc(i).total, 0);
   $('#app').innerHTML = `<div class="row"><h1>Invoices</h1></div><p class="note">Invoices are made from approved estimates. Open an approved estimate and tap “Convert to invoice”.</p>
-   <div class="row sec"><div class="chips">${Object.keys(F).map(k => `<button class="chip ${k === ifilt ? 'on' : ''}" data-if="${k}">${k} <span style="opacity:.7">${all.filter(F[k]).length}</span></button>`).join('')}</div><span class="sp"></span><b>${ifilt === 'Unpaid' || ifilt === 'Overdue' ? 'Balance due' : ifilt === 'Paid this month' ? 'Collected' : 'Total'}: ${money(tot)}</b></div>
+   <div class="row sec"><div class="chips">${Object.keys(F).map(k => `<button class="chip ${k === ifilt ? 'on' : ''}" data-if="${k}">${k} <span style="opacity:.7">${all.filter(F[k]).length}</span></button>`).join('')}</div><span class="sp"></span>${sortSel('inv')}<b>${ifilt === 'Unpaid' || ifilt === 'Overdue' ? 'Balance due' : ifilt === 'Paid this month' ? 'Collected' : 'Total'}: ${money(tot)}</b></div>
    <div class="card sec">${invTable(a)}</div>`; bindRows();
-  document.querySelectorAll('[data-if]').forEach(b => b.onclick = () => { ifilt = b.dataset.if; invoices(); });
+  document.querySelectorAll('[data-if]').forEach(b => b.onclick = () => { ifilt = b.dataset.if; invoices(); }); bindSort(invoices);
 }
 /* Dashboard shortcuts: data-goto="estimates:Open" etc. */
 function bindGoto() { document.querySelectorAll('[data-goto]').forEach(el => { el.setAttribute('role', 'link'); el.tabIndex = 0;
@@ -343,7 +350,7 @@ function workorders() {
   const tabs = ['Active'].concat(WO_ST);
   let a = wf === 'Active' ? all.filter(w => w.status !== 'Closed') : wf === 'All' ? all : all.filter(w => w.status === wf);
   if (q) a = a.filter(w => [w.no, w.title, custName(w.cust), w.addr, w.crew].join(' ').toLowerCase().includes(q));
-  a = a.sort(byCust);
+  a = a.sort(sortCmp('wo'));
   const cols = WO_ST.slice(0, 4);
   const prog = w => { const t = w.tasks || [], d = t.filter(x => x.done).length; return t.length ? `<div class="wo-prog"><div class="bar"><i style="width:${Math.round(d / t.length * 100)}%"></i></div><span>${d}/${t.length}</span></div>` : '<span class="note">—</span>'; };
   const table = `<div class="card sec wo-table"><table class="list"><thead><tr><th>Work order</th><th>Customer</th><th class="hm">Address</th><th>Scheduled</th><th class="hm">Crew</th><th class="hm">Tasks</th><th>Status</th></tr></thead><tbody>
@@ -354,9 +361,9 @@ function workorders() {
       <td><span class="pill p-${esc(w.status)}">${esc(w.status)}</span>${w.priority && w.priority !== 'Standard' ? ` <span class="pill p-${esc(w.priority)}">${esc(w.priority)}</span>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="7" class="empty">No work orders here.</td></tr>'}</tbody></table></div>`;
   const board = `<div class="wo-cols sec">${cols.map(c => `<div><h3>${c} <span class="note">${a.filter(w => w.status === c).length}</span></h3>${a.filter(w => w.status === c).map(w => `<div class="wo-card wc-${esc(w.status)}" data-go="#${esc(w.id)}"><b>${esc(custName(w.cust) || '—')}</b>${w.priority && w.priority !== 'Standard' ? ` <span class="pill p-${esc(w.priority)}">${esc(w.priority)}</span>` : ''}<div class="note">${esc(w.no)} · ${esc(w.title || '')}</div><div class="note">${esc(woWhen(w))}${w.crew ? ' · ' + esc(w.crew) : ''}</div>${(w.tasks || []).length ? `<div class="note">${(w.tasks || []).filter(t => t.done).length}/${w.tasks.length} tasks done</div>` : ''}</div>`).join('') || '<p class="note">None</p>'}</div>`).join('')}</div>`;
   $('#app').innerHTML = `<div class="row"><h1>Work orders</h1><span class="sp"></span><div class="seg">${[['table','Table'],['board','Board']].map(([k, l]) => `<button class="${view === k ? 'on' : ''}" data-view="${k}">${l}</button>`).join('')}</div></div>
-  <div class="row sec"><div class="chips">${tabs.concat('All').map(t => `<button class="chip ${t === wf ? 'on' : ''}" data-wf="${t}">${t} <span style="opacity:.7">${t === 'Active' ? all.filter(w => w.status !== 'Closed').length : t === 'All' ? all.length : all.filter(w => w.status === t).length}</span></button>`).join('')}</div><span class="sp"></span><input id="woq" placeholder="Search customer, job, address…" value="${esc(window.__woQ || '')}" style="max-width:280px"></div>
+  <div class="row sec"><div class="chips">${tabs.concat('All').map(t => `<button class="chip ${t === wf ? 'on' : ''}" data-wf="${t}">${t} <span style="opacity:.7">${t === 'Active' ? all.filter(w => w.status !== 'Closed').length : t === 'All' ? all.length : all.filter(w => w.status === t).length}</span></button>`).join('')}</div><span class="sp"></span>${sortSel('wo')}<input id="woq" placeholder="Search customer, job, address…" value="${esc(window.__woQ || '')}" style="max-width:280px"></div>
   ${!all.length ? `<div class="card sec empty">No work orders yet. Open an approved estimate and tap <b>Create work order</b>.</div>` : view === 'board' && wf === 'Active' ? board : table}`;
-  bindRows(); document.querySelectorAll('[data-wf]').forEach(b => b.onclick = () => { wf = b.dataset.wf; workorders(); });
+  bindRows(); bindSort(workorders); document.querySelectorAll('[data-wf]').forEach(b => b.onclick = () => { wf = b.dataset.wf; workorders(); });
   document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => { window.__woView = b.dataset.view; if (b.dataset.view === 'board') wf = 'Active'; workorders(); });
   const qi = $('#woq'); qi.oninput = () => { clearTimeout(qi.t); qi.t = setTimeout(() => { window.__woQ = qi.value; workorders(); const n = $('#woq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
 }

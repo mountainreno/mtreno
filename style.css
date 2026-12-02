@@ -300,3 +300,7 @@ nav a.on{background:transparent;color:var(--acc);box-shadow:none;border-bottom-c
 .kpi.go::after{transition:opacity .15s}.kpi.go:hover::after{opacity:.18}
 .kpi.go em::after{content:"  View →";color:var(--k,var(--acc));font-weight:600}
 .perf-kpi .go{border-radius:10px;padding:6px 8px;margin:-6px -8px}.perf-kpi .go:hover{background:var(--soft)}
+
+.sortsel{display:inline-flex;align-items:center;gap:8px;margin:0 10px 0 0;font-size:13px;color:var(--mute);font-weight:600;white-space:nowrap}
+.sortsel select{width:auto;min-height:40px;padding:6px 10px;font-size:14px}
+@media(max-width:600px){.sortsel{margin:6px 0}}
