@@ -10,7 +10,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 <style>
 main{max-width:860px}
 .hd{display:flex;gap:14px;align-items:center}
@@ -26,8 +26,8 @@ header.co{background:#fff;color:#14202e;border-bottom:4px solid var(--navy)}
 <header class="co" style="padding-bottom:16px"><div class="hd" id="hd"><b style="font-family:Archivo;font-size:18px">Estimate</b></div></header>
 <main id="app"><div class="empty">Loading your estimate…</div></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=18"></script>
-<script src="common.js?v=18"></script>
+<script src="config.js?v=19"></script>
+<script src="common.js?v=19"></script>
 <script>
 {
 const {esc, money, num, fmtD, calc, custLines} = window.MRR;
@@ -56,6 +56,7 @@ async function go() {
   </div></div>
   ${isCO ? `<div class="card sec"><h2>${esc(e.title || 'Change to the work')}</h2>${e.reason ? `<p style="white-space:pre-wrap">${esc(e.reason)}</p>` : ''}<p class="note">Schedule: ${num(e.days) ? (num(e.days) > 0 ? 'adds ' : 'removes ') + Math.abs(num(e.days)) + ' day' + (Math.abs(num(e.days)) === 1 ? '' : 's') : 'no change'}</p></div>` : ''}
   ${MRR.itemsHTML(e)}
+  ${(e.photos || []).some(p => p.cust) ? `<div class="card sec"><h3 class="doc-h">Photos</h3><div class="ph-grid ph-view">${e.photos.filter(p => p.cust).map(p => `<figure class="ph"><a href="${esc(p.url)}" target="_blank" rel="noopener"><img src="${esc(p.url)}" alt="${esc(p.cap || 'Job photo')}" loading="lazy"></a>${p.cap ? `<figcaption>${esc(p.cap)}</figcaption>` : ''}</figure>`).join('')}</div></div>` : ''}
   <div class="card sec">
   <div style="max-width:320px;margin-left:auto" class="sec">
    <div class="tl"><span>Subtotal</span><span>${money(c.sub)}</span></div>

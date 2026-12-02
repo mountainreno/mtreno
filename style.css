@@ -263,3 +263,15 @@ nav{scrollbar-width:none}nav::-webkit-scrollbar{display:none}
 .seg button.on{background:var(--navy2);color:#fff}
 @media(max-width:760px){.wo-table td{padding:12px 8px}.wo-table table{font-size:15px}}
 @media(max-width:760px){#woq{max-width:none!important}}
+
+/* Photos */
+.ph-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-top:10px}
+.ph{margin:0;background:var(--soft);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.ph img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#ddd}
+.ph textarea{border:0;border-top:1px solid var(--line);border-radius:0;min-height:40px;font-size:14px;padding:8px 10px;background:var(--pad)}
+.ph-act{padding:4px 8px 6px;font-size:13px}.ph-show{display:flex;align-items:center;gap:6px;color:var(--ink);margin:0;font-size:13px}.ph-show input{width:18px;height:18px;min-height:0;accent-color:var(--teal)}
+.ph.priv{opacity:.65}.ph.priv img{filter:grayscale(.5)}
+.ph figcaption{padding:8px 10px;font-size:14px}
+.ph-view{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.photos-card{border-top:5px solid var(--violet)}
+.card.photos-card>.row>h2::before{background:var(--violet)}

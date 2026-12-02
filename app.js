@@ -217,6 +217,37 @@ document.addEventListener('input', e => { if (e.target.tagName === 'TEXTAREA') f
 window.addEventListener('hashchange', () => setTimeout(fitAll, 60));
 window.addEventListener('resize', () => fitAll());
 
+/* ---------- photos (Supabase Storage, bucket "photos") ---------- */
+function shrinkImage(file, max = 1600) {
+  return new Promise((ok, no) => { const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      c.toBlob(b => b ? ok(b) : no(new Error('Could not read that photo')), 'image/jpeg', 0.82); };
+    img.onerror = () => { URL.revokeObjectURL(url); no(new Error('That file isn’t a photo this device can read')); }; img.src = url; });
+}
+const photoGrid = (ph, edit) => (ph || []).map((p, i) => `<figure class="ph ${edit && !p.cust ? 'priv' : ''}"><a href="${esc(p.url)}" target="_blank" rel="noopener" data-lb="${i}"><img src="${esc(p.url)}" alt="${esc(p.cap || 'Job photo')}" loading="lazy"></a>
+  ${edit ? `<textarea rows="1" data-pcap="${i}" placeholder="Caption — what needs work here?" aria-label="Photo caption">${esc(p.cap || '')}</textarea>
+  <div class="row ph-act"><label class="ph-show"><input type="checkbox" data-pcust="${i}" ${p.cust ? 'checked' : ''}> Show customer</label><span class="sp"></span><button class="btn ghost sm" data-pdel="${i}" aria-label="Remove photo">Remove</button></div>`
+  : p.cap ? `<figcaption>${esc(p.cap)}</figcaption>` : ''}</figure>`).join('');
+function photoEditor(d, id, ch) {
+  const draw = () => { const g = $('#phGrid'); if (!g) return; g.innerHTML = photoGrid(d.photos, true) || '<p class="note" style="margin:0">No photos yet. Tap <b>+ Add photos</b> to take a picture or choose from your phone.</p>';
+    g.querySelectorAll('[data-pcap]').forEach(t => { fit(t); t.oninput = () => { d.photos[t.dataset.pcap].cap = t.value; fit(t); ch(); }; });
+    g.querySelectorAll('[data-pcust]').forEach(c => c.onchange = () => { d.photos[c.dataset.pcust].cust = c.checked; c.closest('.ph').classList.toggle('priv', !c.checked); ch(); });
+    g.querySelectorAll('[data-pdel]').forEach(b => b.onclick = () => { const p = d.photos[b.dataset.pdel]; d.photos.splice(+b.dataset.pdel, 1); draw(); ch(); flush();
+      if (p && p.path) sb.storage.from('photos').remove([p.path]).catch(() => {}); }); };
+  draw();
+  const inp = $('#ph_in'); if (!inp) return;
+  inp.onchange = async () => { const files = [...inp.files]; inp.value = ''; if (!files.length) return; d.photos = d.photos || [];
+    const lbl = document.querySelector('label[for="ph_in"]'); let n = 0;
+    for (const f of files) { n++; if (lbl) lbl.textContent = `Uploading ${n} of ${files.length}…`;
+      try { const blob = await shrinkImage(f); const path = `${me.id}/${id}/${uid()}.jpg`;
+        const {error} = await sb.storage.from('photos').upload(path, blob, {contentType: 'image/jpeg', upsert: false}); if (error) throw error;
+        const url = sb.storage.from('photos').getPublicUrl(path).data.publicUrl; d.photos.push({path, url, cap: '', cust: true, added: new Date().toISOString()}); draw(); ch(); }
+      catch (e) { toast('Photo not added: ' + (e.message || e)); } }
+    if (lbl) lbl.textContent = '+ Add photos'; flush(); toast(files.length === 1 ? 'Photo added' : files.length + ' photos added'); };
+}
+async function imgData(url) { const b = await fetch(url).then(r => { if (!r.ok) throw new Error('img'); return r.blob(); }); return new Promise(ok => { const fr = new FileReader(); fr.onload = () => { const im = new Image(); im.onload = () => ok({src: fr.result, w: im.width, h: im.height}); im.src = fr.result; }; fr.readAsDataURL(b); }); }
+
 /* ---------- preview & send ---------- */
 function sendLink(id) {
   const d = {...S.recs[id]}, co = d.kind === 'co';
@@ -253,6 +284,7 @@ function previewView(id) {
     <div><small class="note">Details</small><div>Date: ${esc(fmtD(d.date))}</div><div class="note">${inv ? (d.due ? 'Due ' + esc(fmtD(d.due)) : '') : co ? 'Schedule: ' + (num(d.days) ? (num(d.days) > 0 ? '+' : '') + num(d.days) + ' days' : 'no change') : (d.valid ? 'Valid until ' + esc(fmtD(d.valid)) : '')}</div></div></div>
    ${co ? `<div class="card sec"><h3>${esc(d.title || 'Change to the work')}</h3>${d.reason ? `<p style="white-space:pre-wrap">${esc(d.reason)}</p>` : ''}</div>` : ''}
    ${MRR.itemsHTML(d) || '<p class="note sec">No line items yet.</p>'}
+   ${(d.photos || []).some(p => p.cust) ? `<div class="card sec"><h3 class="doc-h">Photos</h3><div class="ph-grid ph-view">${photoGrid(d.photos.filter(p => p.cust), false)}</div></div>` : ''}
    <div class="sec" style="max-width:340px;margin-left:auto">
     <div class="tl"><span>Subtotal</span><span>${money(c.sub)}</span></div>${c.disc ? `<div class="tl"><span>Discount</span><span>−${money(c.disc)}</span></div>` : ''}
     <div class="tl"><span>Sales tax</span><span>${money(c.tax)}</span></div>
@@ -327,6 +359,7 @@ function woEditor(h) {
     <div class="grid2 sec"><div><label for="w_addr">Job address</label><input id="w_addr" data-w="addr" value="${esc(w.addr)}"></div><div><label for="w_title">Job</label><input id="w_title" data-w="title" value="${esc(w.title)}"></div></div>
    </div>
    <div class="card sec"><div class="row"><h2>Tasks</h2><span class="sp"></span><span class="note" id="tcount"></span></div><div id="tasks" class="sec"></div><button class="btn sm sec" id="addT">+ Task</button></div>
+   ${est && (est.photos || []).length ? `<div class="card sec"><div class="row"><h2>Job photos</h2><span class="sp"></span><a href="#${esc(w.estId)}">From ${esc(est.no)}</a></div><div class="ph-grid ph-view sec">${photoGrid(est.photos, false)}</div></div>` : ''}
    <div class="card sec"><div class="grid2"><div><label for="w_mat">Materials to bring / order</label><textarea id="w_mat" data-w="materials" style="min-height:110px">${esc(w.materials || '')}</textarea></div><div><label for="w_notes">Notes for the crew (gate code, pets, parking…)</label><textarea id="w_notes" data-w="notes" style="min-height:110px">${esc(w.notes || '')}</textarea></div></div></div>
   </div>
   <div class="rail"><div class="card">
@@ -431,6 +464,8 @@ function editor(h) {
    <div class="card sec sec-card sec-mat"><div class="row"><h2>${co ? 'Change — ' : ''}Materials</h2><span class="sp"></span><button class="btn sm" data-add="Material">+ Material</button></div>
     <table class="items sec"><thead><tr><th>Description</th><th>Type</th><th>Qty</th><th>Unit</th><th>Your cost</th><th class="num">Amount</th><th></th></tr></thead><tbody id="rowsM"></tbody></table>
     <div class="sub-row"><span>Materials subtotal</span><span id="subM"></span></div><p class="note" id="mkNote" style="text-align:right"></p></div>
+   <div class="card sec photos-card"><div class="row"><h2>Photos</h2><span class="sp"></span><label class="btn sm pri" for="ph_in">+ Add photos</label><input type="file" id="ph_in" accept="image/*" multiple hidden></div>
+    <p class="note">Show the customer what needs work. Photos marked <b>Show customer</b> appear on the estimate they receive and on the PDF.</p><div id="phGrid" class="ph-grid"></div></div>
    <div class="card sec">${!inv && !co ? `<div class="sec" style="margin-top:0"><label for="f_plan">Terms &amp; payment schedule</label><select id="f_plan">${[...Object.entries(PLANS()).map(([k, p]) => [k, p.label]), ['custom', 'Custom — my own terms']].map(([k, l]) => `<option value="${esc(k)}" ${(d.payPlan || 'custom') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
     ${MRR.schedule(d).length ? `<div class="note" style="margin-top:6px">${MRR.schedule(d).map(([l, p, a]) => `${esc(l)}: <b>${p}%</b> (${money(a)})`).join(' · ')}</div>` : ''}</div>` : ''}<div class="grid2"><div><label for="f_terms">Terms (printed)</label><textarea id="f_terms" data-f="terms">${esc(d.terms)}</textarea></div><div><label for="f_notes">Notes to customer (printed)</label><textarea id="f_notes" data-f="notes">${esc(d.notes)}</textarea></div></div></div>
    ${!inv && !co && (d.status === 'Approved' || myCOs.length) ? `<div class="card sec"><div class="row"><h2>Change orders</h2><span class="sp"></span>${d.status === 'Approved' ? '<button class="btn sm dark" id="newCO">+ Change order</button>' : ''}</div>
@@ -485,6 +520,7 @@ function editor(h) {
   if ($('#addCO')) $('#addCO').onclick = () => { d.items = d.items.concat(coLines(unbilled, d)); unbilled.forEach(c => put(c.id, {...S.recs[c.id], invoiceId: h})); flush(); toast('Change orders added to ' + d.no); editor(h); };
   if ($('#link')) $('#link').onclick = () => { if (!d.cust) { toast('Choose a customer first'); return; } flush(); location.hash = 'v-' + h; };
   $('#pv').onclick = () => { flush(); location.hash = 'v-' + h; };
+  photoEditor(d, h, ch);
   if ($('#svd')) $('#svd').onclick = () => { flush(); toast('Draft saved — nothing was sent'); };
   if ($('#msg')) $('#msg').onclick = () => { const c = calc(d), s = set(), nm = (custName(d.cust) || '').split(' ')[0];
     const t = `Hi ${nm || 'there'}, this is ${s.company}. A friendly reminder that invoice ${d.no}${d.title ? ' for ' + d.title : ''} has a balance of ${money(c.bal)}${d.due ? ', due ' + fmtD(d.due) : ''}. ${s.payInfo || ''} Thank you!`.replace(/\s+/g, ' ').trim();
@@ -604,7 +640,18 @@ async function pdf(d) {
     if (!inv && !co) MRR.schedule(d, c).forEach(([l, p, a]) => line(l + ' (' + p + '%)', money(a)));
     if (inv) { (d.payments || []).forEach(p => line('Paid ' + fmtD(p.date) + (p.method ? ' · ' + p.method : ''), '-' + money(p.amount))); line('Balance due', money(c.bal), true); }
     y += 10; const para = (h, t) => { if (!t) return; const ls = doc.splitTextToSize(t, W - 2 * M); if (y + 30 + ls.length * 12 > 760) { doc.addPage(); y = 60; } doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(110); doc.text(h, M, y); doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(20); doc.text(ls, M, y + 14); y += 24 + ls.length * 12; };
-    if (co) para('REASON FOR CHANGE', d.reason); para('NOTES', d.notes); para('TERMS', d.terms); if (inv) para('HOW TO PAY', s.payInfo);
+    if (co) para('REASON FOR CHANGE', d.reason); para('NOTES', d.notes);
+    const phs = (d.photos || []).filter(p => p.cust);
+    if (phs.length) { y += 8; if (y > 640) { doc.addPage(); y = 60; } doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(31, 58, 95); doc.text('PHOTOS', M, y); y += 10; doc.setFont('helvetica', 'normal'); doc.setTextColor(20);
+      const cw = (W - 2 * M - 16) / 2; let col = 0, rowH = 0;
+      for (const p of phs) { let im; try { im = await imgData(p.url); } catch (e) { continue; }
+        const iw = cw, ih = Math.min(220, iw * im.h / im.w), dw = ih * im.w / im.h; const cap = p.cap ? doc.splitTextToSize(p.cap, cw) : [];
+        const need = ih + 8 + cap.length * 11 + 10; if (col === 0 && y + need > 760) { doc.addPage(); y = 60; }
+        const x = M + col * (cw + 16); try { doc.addImage(im.src, 'JPEG', x + (cw - dw) / 2, y, dw, ih, undefined, 'FAST'); } catch (e) {}
+        doc.setFontSize(9); if (cap.length) doc.text(cap, x, y + ih + 12); rowH = Math.max(rowH, need);
+        if (col === 1) { y += rowH; rowH = 0; col = 0; } else col = 1; }
+      if (col === 1) y += rowH; }
+    para('TERMS', d.terms); if (inv) para('HOW TO PAY', s.payInfo);
     if (!inv) { if (y > 650) { doc.addPage(); y = 60; } y += 16; doc.setFontSize(9.5); doc.setTextColor(20); doc.text(co ? 'By signing below, I approve this change order, including its price and schedule changes.' : 'By signing below, I approve this estimate and authorize the work described above.', M, y); y += 40;
       if (d.signature && d.status === 'Approved') { try { doc.addImage(d.signature, 'PNG', M, y - 38, 150, 36, undefined, 'FAST'); } catch (e) {} doc.setFontSize(9); doc.text((d.signedBy || '') + ' · signed online', M + 160, y - 8); doc.text(fmtD(d.approved || d.respondedAt), M + 330, y - 8); }
       doc.setDrawColor(120); doc.line(M, y, M + 280, y); doc.line(M + 320, y, W - M, y); doc.setFontSize(8); doc.setTextColor(110); doc.text('Customer signature', M, y + 12); doc.text('Date', M + 320, y + 12); }
