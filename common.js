@@ -25,5 +25,8 @@ window.MRR = (() => {
   // The customer-facing item tables (used by the approval page and the in-app preview)
   const itemsHTML = r => sections(custLines(r)).map(([g, gl]) => `<div class="card sec doc-sec"><h3 class="doc-h">${g}</h3><table class="list"><thead><tr><th>Description</th><th class="num hm">Qty</th><th class="num hm">Rate</th><th class="num">Amount</th></tr></thead><tbody>${gl.map(l => `<tr><td><b style="font-weight:600">${esc(l.desc)}</b>${l.notes ? `<div class="det-l">${esc(l.notes.split('\n').filter(Boolean).map(t => '• ' + t.replace(/^[-•*]\s*/, '')).join('\n'))}</div>` : ''}<div class="note">${esc(l.qty)} ${esc(l.unit)} × ${money(l.rate)}</div></td><td class="num hm">${esc(l.qty)} ${esc(l.unit)}</td><td class="num hm">${money(l.rate)}</td><td class="num">${money(l.amt)}</td></tr>`).join('')}</tbody></table>
     <div class="tl b doc-sub"><span>${g} subtotal</span><span>${money(gl.reduce((a, l) => a + l.amt, 0))}</span></div></div>`).join('');
-  return {esc, money, num, today, addDays, fmtD, calc, labMk, custLines, sections, itemsHTML};
+  // Payment schedule rows: [label, percent, amount]. Uses the plan saved on the estimate, else the plain deposit %.
+  const schedule = (r, c) => { const t = (c || calc(r)).total; const st = Array.isArray(r.paySteps) && r.paySteps.length ? r.paySteps : (num(r.deposit) ? [['Deposit to start', num(r.deposit)]] : []);
+    return st.map(([l, p]) => [l, num(p), Math.round(t * num(p)) / 100]); };
+  return {esc, money, num, today, addDays, fmtD, calc, labMk, custLines, sections, itemsHTML, schedule};
 })();

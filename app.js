@@ -4,12 +4,17 @@ const $ = s => document.querySelector(s);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const token = () => (crypto.randomUUID ? crypto.randomUUID() : uid() + uid()).replace(/-/g, '');
 const DEF = {company:'Mountain Renovation and Repair', address:'653 W Crimson Loop, Nampa, ID 83686', phone:'(208) 929-8377', email:'mountainrenovationandrepair@gmail.com', website:'mountainrenovationandrepair.com', license:'8571191', tax:6, markup:0, deposit:0, validDays:30, dueDays:14, taxMatOnly:true,
-  terms:'This estimate is valid for 30 days. Any change to the scope of work will be quoted separately before work begins.', payInfo:'', logo:''};
+  payPlan:'50/50', terms:'This estimate is valid for 30 days. Any change to the scope of work will be quoted separately before work begins.', payInfo:'', logo:''};
 const cfg = window.MRR_CONFIG || {};
 const sb = window.supabase && cfg.supabaseUrl && !cfg.supabaseUrl.startsWith('PASTE') ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey) : null;
 let me = null, S = {settings:{...DEF}, recs:{}}, loaded = false, draft = null, dirty = false, saveT = null, filt = 'All', q = '';
 const recs = k => Object.entries(S.recs).filter(([, r]) => r.kind === k).map(([id, r]) => ({...r, id}));
 const set = () => ({...DEF, ...S.settings});
+const PLANS = () => (window.MRR_TERMS || {plans:{}}).plans;
+// Fill an estimate's terms, deposit and payment steps from a saved plan ('40/40/20', '50/50' or 'custom')
+function applyPlan(d, key, s = set()) { const p = PLANS()[key]; d.payPlan = key;
+  if (p) { d.terms = MRR_TERMS.fill(s['terms_' + key.replace(/\//g, '')] || p.text, s); d.deposit = p.deposit; d.paySteps = p.steps; }
+  else { d.terms = s.terms; d.paySteps = null; } return d; }
 const custName = id => (S.recs[id] && S.recs[id].name) || '';
 const SOURCES = ['Referral','Family / Friends','Google','Website','Facebook','HomeAdvisor','Angi','Thumbtack','Nextdoor','Craigslist','Home Depot','Flyers / Marketing','Repeat customer','Other'];
 const srcOpts = v => `<option value="">— Choose —</option>` + SOURCES.concat(v && !SOURCES.some(x => x.toLowerCase() === String(v).toLowerCase()) ? [v] : []).map(o => `<option ${String(o).toLowerCase() === String(v || '').toLowerCase() ? 'selected' : ''}>${esc(o)}</option>`).join('');
@@ -250,7 +255,7 @@ function previewView(id) {
     <div class="tl"><span>Sales tax</span><span>${money(c.tax)}</span></div>
     <div class="tl b" style="font-size:19px"><span>${co ? 'This change' : 'Total'}</span><span>${money(c.total)}</span></div>
     ${co ? `<div class="tl sec"><span>Original estimate</span><span>${money(orig)}</span></div>${prior ? `<div class="tl"><span>Previously approved changes</span><span>${money(prior)}</span></div>` : ''}<div class="tl b"><span>New contract total</span><span>${money(orig + prior + c.total)}</span></div>` : ''}
-    ${!inv && !co && num(d.deposit) ? `<div class="tl"><span>Deposit to start (${esc(d.deposit)}%)</span><span>${money(c.dep)}</span></div>` : ''}
+    ${!inv && !co ? MRR.schedule(d, c).map(([l, p, a], i) => `<div class="tl" ${i ? '' : 'style="margin-top:8px"'}><span>${esc(l)} (${p}%)</span><span>${money(a)}</span></div>`).join('') : ''}
     ${inv ? (d.payments || []).map(p => `<div class="tl"><span>Paid ${esc(fmtD(p.date))}${p.method ? ' · ' + esc(p.method) : ''}</span><span>−${money(p.amount)}</span></div>`).join('') + `<div class="tl b"><span>Balance due</span><span>${money(c.bal)}</span></div>` : ''}
    </div>
    ${d.notes ? `<div class="sec"><h3>Notes</h3><p style="white-space:pre-wrap">${esc(d.notes)}</p></div>` : ''}
@@ -378,8 +383,8 @@ async function woPdf(w) {
 /* ---------- editor ---------- */
 function newEstimate(cust) {
   const s = set(), id = 'e-' + uid();
-  put(id, {kind:'est', no: nextNo('est', 'EST-'), cust: cust || '', title:'', addr: cust ? (S.recs[cust]?.addr || '') : '', date: today(), valid: addDays(today(), num(s.validDays) || 30), status:'Draft',
-    items:[{cat:'Labor', desc:'', qty:1, unit:'job', rate:0}, {cat:'Material', desc:'', qty:1, unit:'ea', rate:0}], markup: s.markup, markupOn: s.markupOn || 'mat', laborMarkup: s.laborMarkup, tax: s.tax, taxMatOnly: s.taxMatOnly, deposit: s.deposit, discount:0, terms: s.terms, notes:'', created: today(), updated: new Date().toISOString()});
+  put(id, applyPlan({kind:'est', no: nextNo('est', 'EST-'), cust: cust || '', title:'', addr: cust ? (S.recs[cust]?.addr || '') : '', date: today(), valid: addDays(today(), num(s.validDays) || 30), status:'Draft',
+    items:[{cat:'Labor', desc:'', qty:1, unit:'job', rate:0}, {cat:'Material', desc:'', qty:1, unit:'ea', rate:0}], markup: s.markup, markupOn: s.markupOn || 'mat', laborMarkup: s.laborMarkup, tax: s.tax, taxMatOnly: s.taxMatOnly, deposit: s.deposit, discount:0, terms: s.terms, notes:'', created: today(), updated: new Date().toISOString()}, s.payPlan || 'custom', s));
   location.hash = id;
 }
 function editor(h) {
@@ -414,7 +419,8 @@ function editor(h) {
    <div class="card sec sec-card sec-mat"><div class="row"><h2>${co ? 'Change — ' : ''}Materials</h2><span class="sp"></span><button class="btn sm" data-add="Material">+ Material</button></div>
     <table class="items sec"><thead><tr><th>Description</th><th>Type</th><th>Qty</th><th>Unit</th><th>Your cost</th><th class="num">Amount</th><th></th></tr></thead><tbody id="rowsM"></tbody></table>
     <div class="sub-row"><span>Materials subtotal</span><span id="subM"></span></div><p class="note" id="mkNote" style="text-align:right"></p></div>
-   <div class="card sec"><div class="grid2"><div><label for="f_terms">Terms (printed)</label><textarea id="f_terms" data-f="terms">${esc(d.terms)}</textarea></div><div><label for="f_notes">Notes to customer (printed)</label><textarea id="f_notes" data-f="notes">${esc(d.notes)}</textarea></div></div></div>
+   <div class="card sec">${!inv && !co ? `<div class="sec" style="margin-top:0"><label for="f_plan">Terms &amp; payment schedule</label><select id="f_plan">${[...Object.entries(PLANS()).map(([k, p]) => [k, p.label]), ['custom', 'Custom — my own terms']].map(([k, l]) => `<option value="${esc(k)}" ${(d.payPlan || 'custom') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+    ${MRR.schedule(d).length ? `<div class="note" style="margin-top:6px">${MRR.schedule(d).map(([l, p, a]) => `${esc(l)}: <b>${p}%</b> (${money(a)})`).join(' · ')}</div>` : ''}</div>` : ''}<div class="grid2"><div><label for="f_terms">Terms (printed)</label><textarea id="f_terms" data-f="terms">${esc(d.terms)}</textarea></div><div><label for="f_notes">Notes to customer (printed)</label><textarea id="f_notes" data-f="notes">${esc(d.notes)}</textarea></div></div></div>
    ${!inv && !co && (d.status === 'Approved' || myCOs.length) ? `<div class="card sec"><div class="row"><h2>Change orders</h2><span class="sp"></span>${d.status === 'Approved' ? '<button class="btn sm dark" id="newCO">+ Change order</button>' : ''}</div>
     ${myCOs.length ? `<table class="list sec"><tbody>${myCOs.map(c => `<tr class="click" data-go="#${esc(c.id)}"><td><b>${esc(c.no)}</b><div class="note">${esc(c.title || '')}</div></td><td><span class="pill p-${esc(c.status)}">${esc(c.status)}</span></td><td class="num">${money(calc(c).total)}</td></tr>`).join('')}</tbody></table>
     <div class="sec" style="max-width:360px;margin-left:auto"><div class="tl"><span>Original estimate</span><span>${money(calc(d).total)}</span></div><div class="tl"><span>Approved changes</span><span>${money(approvedCOs(h).reduce((a, c) => a + calc(c).total, 0))}</span></div><div class="tl b"><span>Revised contract</span><span>${money(revisedTotal(h))}</span></div></div>`
@@ -448,8 +454,11 @@ function editor(h) {
   </div></div></div>`;
   drawRows(); drawTot(); if (inv) drawPays(); loadLibs().catch(() => { libs = null; });
   const ch = () => { dirty = true; $('#sv').textContent = 'Saving…'; drawTot(); clearTimeout(saveT); saveT = setTimeout(flush, 800); };
-  document.querySelectorAll('[data-f]').forEach(i => i.oninput = () => { d[i.dataset.f] = i.value; ch(); });
+  document.querySelectorAll('[data-f]').forEach(i => i.oninput = () => { d[i.dataset.f] = i.value; if (i.dataset.f === 'deposit' && d.paySteps) { d.paySteps = null; d.payPlan = 'custom'; if ($('#f_plan')) $('#f_plan').value = 'custom'; } ch(); });
   $('#f_tm').onchange = e => { d.taxMatOnly = e.target.checked; ch(); };
+  if ($('#f_plan')) $('#f_plan').onchange = e => { const k = e.target.value;
+    const go = () => { applyPlan(d, k); flush(); editor(h); toast(k === 'custom' ? 'Switched to your own terms' : 'Terms set to ' + k + ' payment schedule'); };
+    if (k !== 'custom' && d.terms && d.terms.trim() && !PLANS()[d.payPlan]) ask('Replace the terms on this estimate with the ' + k + ' terms and conditions?', go, () => { e.target.value = d.payPlan || 'custom'; }, 'Replace terms'); else go(); };
   document.querySelectorAll('[data-mo]').forEach(b => b.onclick = () => { d.markupOn = b.dataset.mo; if (d.markupOn === 'both' && (d.laborMarkup === undefined || d.laborMarkup === '')) d.laborMarkup = d.markup; flush(); editor(h); });
   if ($('#f_cust')) $('#f_cust').onchange = e => { if (e.target.value === '__new') { $('#newc').hidden = false; $('#n_name').focus(); return; } $('#newc').hidden = true; d.cust = e.target.value; if (!d.addr && S.recs[d.cust]?.addr) { d.addr = S.recs[d.cust].addr; $('#f_addr').value = d.addr; } ch(); };
   if ($('#n_save')) $('#n_save').onclick = () => { const n = $('#n_name').value.trim(); if (!n) { $('#n_name').focus(); return; } const id = 'c-' + uid();
@@ -503,7 +512,7 @@ function editor(h) {
     ${c.mkM ? `<div class="tl int"><span>incl. markup</span><span>${money(c.mkM)}</span></div>` : ''}
     ${c.disc ? `<div class="tl"><span>Discount</span><span>−${money(c.disc)}</span></div>` : ''}<div class="tl"><span>Sales tax</span><span>${money(c.tax)}</span></div>
     <div class="tl b"><span>Total</span><span>${money(c.total)}</span></div>
-    ${num(d.deposit) ? `<div class="tl"><span>Deposit (${esc(d.deposit)}%)</span><span>${money(c.dep)}</span></div>` : ''}
+    ${!inv && !co ? MRR.schedule(d, c).map(([l, p, a]) => `<div class="tl"><span>${esc(l)} (${p}%)</span><span>${money(a)}</span></div>`).join('') : ''}
     ${inv ? `<div class="tl"><span>Paid</span><span>${money(c.paid)}</span></div>` : ''}`;
     if (co) $('#tot').innerHTML += `<div class="tl int sec"><span>Contract before this change</span><span>${money(revisedTotal(d.estId) - (d.status === 'Approved' ? c.total : 0))}</span></div><div class="tl int"><span>Contract with this change</span><span>${money(revisedTotal(d.estId) - (d.status === 'Approved' ? c.total : 0) + c.total)}</span></div>`;
     if (inv && $('#ist')) { const s = invStatus(d); $('#ist').className = 'pill p-' + s; $('#ist').textContent = s; } }
@@ -523,7 +532,9 @@ function settings() {
   <div class="row sec">${s.logo ? `<img class="logo" src="${esc(s.logo)}" alt="Company logo">` : ''}<div><label for="s_logo">Logo (PNG or JPG)</label><input type="file" id="s_logo" accept="image/png,image/jpeg"></div>${s.logo ? '<button class="btn sm" id="rmLogo">Remove logo</button>' : ''}</div></div>
   <div class="card sec"><h2>Defaults for new estimates</h2><div class="grid3 sec">${f('tax','Sales tax %','text','inputmode="decimal"')}<div><label for="s_mo">Apply markup to</label><select id="s_mo" data-s="markupOn">${[['mat','Materials only'],['both','Labor & materials']].map(([v, l]) => `<option value="${v}" ${(s.markupOn || 'mat') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>${f('markup','Material markup %','text','inputmode="decimal"')}${f('laborMarkup','Labor markup %','text','inputmode="decimal"')}${f('deposit','Deposit %','text','inputmode="decimal"')}${f('validDays','Estimates valid (days)','text','inputmode="numeric"')}${f('dueDays','Invoices due in (days)','text','inputmode="numeric"')}</div>
   <label class="row sec" style="font-size:14px;color:var(--ink)"><input type="checkbox" id="s_tm" style="width:auto;min-height:0" ${s.taxMatOnly ? 'checked' : ''}> Charge sales tax on materials only</label>
-  <div class="sec"><label for="s_terms">Default terms</label><textarea id="s_terms" data-s="terms">${esc(s.terms)}</textarea></div>
+  <div class="sec"><label for="s_plan">Default terms &amp; payment schedule for new estimates</label><select id="s_plan" data-s="payPlan">${[...Object.entries(PLANS()).map(([k, p]) => [k, p.label]), ['custom', 'Custom — my own terms (below)']].map(([k, l]) => `<option value="${esc(k)}" ${(s.payPlan || 'custom') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+  ${Object.entries(PLANS()).map(([k, p]) => `<details class="sec"><summary><b>${esc(k)} terms &amp; conditions</b> <span class="note">— tap to view or edit</span></summary><textarea data-s="terms_${k.replace(/\//g, '')}" style="min-height:260px">${esc(MRR_TERMS.fill(s['terms_' + k.replace(/\//g, '')] || p.text, s))}</textarea><button class="btn sm sec" type="button" data-reset="${esc(k)}">Restore standard ${esc(k)} terms</button></details>`).join('')}
+  <div class="sec"><label for="s_terms">Custom terms (used when “Custom” is chosen)</label><textarea id="s_terms" data-s="terms">${esc(s.terms)}</textarea></div>
   <div class="sec"><label for="s_pay">How to pay (printed on invoices)</label><textarea id="s_pay" data-s="payInfo" placeholder="For example: Zelle to (208) 929-8377, or check payable to Mountain Renovation and Repair">${esc(s.payInfo)}</textarea></div></div>
   <div class="card sec"><div class="row"><div><h2>Account</h2><div class="note">Signed in as ${esc(me?.email || '')}</div></div><span class="sp"></span><button class="btn" id="out">Sign out</button></div>
   <form id="pw" class="grid2 sec" autocomplete="on"><input type="email" autocomplete="username" value="${esc(me?.email || '')}" hidden><div><label for="np">New password (sign in on any device with it)</label><input id="np" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="At least 8 characters"></div><div><label for="np2">Type it again</label><input id="np2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false"></div><label class="row" style="font-size:14px;color:var(--ink)"><input type="checkbox" id="npv" style="width:auto;min-height:0"> Show password</label><div><button class="btn dark" style="width:100%">Set password</button></div></form></div>`;
@@ -531,6 +542,8 @@ function settings() {
   document.querySelectorAll('[data-s]').forEach(i => i.oninput = () => { clearTimeout(i.t); i.t = setTimeout(sv, 800); }); $('#s_tm').onchange = sv;
   $('#s_logo').onchange = e => { const fl = e.target.files[0]; if (!fl) return; const img = new Image(); img.onload = () => { const k = Math.min(1, 480 / img.width, 240 / img.height); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); put('settings', {...set(), logo: c.toDataURL('image/jpeg', .9), noLogo: false}).then(settings); }; img.src = URL.createObjectURL(fl); };
   if ($('#rmLogo')) $('#rmLogo').onclick = () => put('settings', {...set(), logo: '', noLogo: true}).then(settings);
+  document.querySelectorAll('[data-reset]').forEach(b => b.onclick = () => { const k = b.dataset.reset; const t = b.previousElementSibling; t.value = MRR_TERMS.fill(PLANS()[k].text, set()); sv(); fit(t); });
+  document.querySelectorAll('details').forEach(x => x.ontoggle = () => fitAll());
   $('#out').onclick = () => sb.auth.signOut();
   $('#npv').onchange = e => { $('#np').type = $('#np2').type = e.target.checked ? 'text' : 'password'; };
   $('#pw').onsubmit = async e => { e.preventDefault(); const v = $('#np').value; if (v.length < 8) { toast('Use at least 8 characters'); return; } if (v !== $('#np2').value) { toast('The two passwords don’t match'); return; }
@@ -575,7 +588,7 @@ async function pdf(d) {
     doc.setDrawColor(200); doc.line(W - M - 150, y - 8, W - M, y - 8); line(co ? 'This change' : 'Total', money(c.total), true);
     if (co) { const prior = approvedCOs(d.estId).filter(x => x.id !== d.id).reduce((a, x) => a + calc(x).total, 0), orig = calc(par).total;
       y += 4; line('Original estimate', money(orig)); if (prior) line('Previously approved changes', money(prior)); line('This change', money(c.total)); doc.setDrawColor(200); doc.line(W - M - 150, y - 8, W - M, y - 8); line('New contract total', money(orig + prior + c.total), true); }
-    if (!inv && !co && num(d.deposit)) line('Deposit to start (' + num(d.deposit) + '%)', money(c.dep));
+    if (!inv && !co) MRR.schedule(d, c).forEach(([l, p, a]) => line(l + ' (' + p + '%)', money(a)));
     if (inv) { (d.payments || []).forEach(p => line('Paid ' + fmtD(p.date) + (p.method ? ' · ' + p.method : ''), '-' + money(p.amount))); line('Balance due', money(c.bal), true); }
     y += 10; const para = (h, t) => { if (!t) return; const ls = doc.splitTextToSize(t, W - 2 * M); if (y + 30 + ls.length * 12 > 760) { doc.addPage(); y = 60; } doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(110); doc.text(h, M, y); doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(20); doc.text(ls, M, y + 14); y += 24 + ls.length * 12; };
     if (co) para('REASON FOR CHANGE', d.reason); para('NOTES', d.notes); para('TERMS', d.terms); if (inv) para('HOW TO PAY', s.payInfo);
@@ -599,7 +612,8 @@ async function pdf(d) {
 /* ---------- ui bits ---------- */
 function toast(t) { const e = document.createElement('div'); e.className = 'toast'; e.textContent = t; document.body.appendChild(e); setTimeout(() => e.remove(), 2600); }
 function modal(html) { $('#layer').innerHTML = `<div class="modal"><div class="card">${html}</div></div>`; $('#layer').querySelectorAll('[data-close]').forEach(b => b.onclick = () => $('#layer').innerHTML = ''); $('#layer .modal').onclick = e => { if (e.target.classList.contains('modal')) $('#layer').innerHTML = ''; }; }
-function ask(t, yes) { modal(`<h2>Are you sure?</h2><p>${esc(t)}</p><div class="row"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="yes" style="background:var(--bad);border-color:var(--bad)">Delete</button></div>`); $('#yes').onclick = () => { $('#layer').innerHTML = ''; yes(); }; }
+function ask(t, yes, no, label = 'Delete') { const del = label === 'Delete'; modal(`<h2>${del ? 'Are you sure?' : 'Please confirm'}</h2><p>${esc(t)}</p><div class="row"><span class="sp"></span><button class="btn" id="no">Cancel</button><button class="btn pri" id="yes" ${del ? 'style="background:var(--bad);border-color:var(--bad)"' : ''}>${esc(label)}</button></div>`);
+  $('#yes').onclick = () => { $('#layer').innerHTML = ''; yes(); }; $('#no').onclick = () => { $('#layer').innerHTML = ''; if (no) no(); }; }
 addEventListener('pagehide', () => { if (dirty) flush(); });
 if ('serviceWorker' in navigator) {
   const hadSW = !!navigator.serviceWorker.controller; let reloaded = false;

@@ -10,7 +10,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 <style>
 main{max-width:860px}
 .hd{display:flex;gap:14px;align-items:center}
@@ -26,8 +26,8 @@ header.co{background:#fff;color:#14202e;border-bottom:4px solid var(--navy)}
 <header class="co" style="padding-bottom:16px"><div class="hd" id="hd"><b style="font-family:Archivo;font-size:18px">Estimate</b></div></header>
 <main id="app"><div class="empty">Loading your estimate…</div></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=16"></script>
-<script src="common.js?v=16"></script>
+<script src="config.js?v=17"></script>
+<script src="common.js?v=17"></script>
 <script>
 {
 const {esc, money, num, fmtD, calc, custLines} = window.MRR;
@@ -63,7 +63,7 @@ async function go() {
    <div class="tl"><span>Sales tax</span><span>${money(c.tax)}</span></div>
    <div class="tl b" style="font-size:20px"><span>${isCO ? 'This change' : 'Total'}</span><span>${money(c.total)}</span></div>
    ${isCO ? `<div class="tl sec"><span>Original estimate</span><span>${money(orig)}</span></div>${prior ? `<div class="tl"><span>Previously approved changes</span><span>${money(prior)}</span></div>` : ''}<div class="tl b"><span>New contract total</span><span>${money(orig + prior + c.total)}</span></div>` : ''}
-   ${!isCO && num(e.deposit) ? `<div class="tl"><span>Deposit to start (${esc(e.deposit)}%)</span><span>${money(c.dep)}</span></div>` : ''}
+   ${!isCO ? MRR.schedule(e, c).map(([l, p, amt]) => `<div class="tl"><span>${esc(l)} (${p}%)</span><span>${money(amt)}</span></div>`).join('') : ''}
   </div></div>
   ${e.notes ? `<div class="card sec"><h3>Notes</h3><p style="white-space:pre-wrap">${esc(e.notes)}</p></div>` : ''}
   ${e.terms ? `<div class="card sec"><h3>Terms</h3><p style="white-space:pre-wrap">${esc(e.terms)}</p></div>` : ''}
