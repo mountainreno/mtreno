@@ -32,7 +32,7 @@ async function load() {
   if (!st || (!st.logo && !st.noLogo)) ensureSettings(st);
   const first = !loaded; loaded = true; if (window.__stuck) clearTimeout(window.__stuck);
   const h = location.hash.slice(1) || 'home';
-  if (first || (['home','estimates','invoices','customers','workorders'].includes(h) && !document.activeElement?.matches('input,textarea,select'))) route();
+  if (first || (['home','estimates','invoices','customers','workorders','calendar','todos','jobs'].includes(h) && !document.activeElement?.matches('input,textarea,select'))) route();
   else if (draft && S.recs[draft.id] && !dirty) { // pick up a customer's online approval
     const srv = S.recs[draft.id]; if (srv.status !== draft.status || srv.signedBy !== draft.signedBy) { draft = null; route(); }
   }
@@ -90,14 +90,16 @@ const views = {home, estimates, invoices, customers, settings, workorders};
 function route() {
   if (!loaded) return;
   const h = location.hash.slice(1) || 'home';
-  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + (h.startsWith('v-i-') ? 'invoices' : h.startsWith('v-') ? 'estimates' : h.startsWith('w-') ? 'workorders' : h.startsWith('e-') || h.startsWith('o-') ? 'estimates' : h.startsWith('i-') ? 'invoices' : h.startsWith('c-') ? 'customers' : h)));
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + (h.startsWith('j-') ? 'jobs' : h.startsWith('v-i-') ? 'invoices' : h.startsWith('v-') ? 'estimates' : h.startsWith('w-') ? 'workorders' : h.startsWith('e-') || h.startsWith('o-') ? 'estimates' : h.startsWith('i-') ? 'invoices' : h.startsWith('c-') ? 'customers' : h)));
   $('#coName').textContent = '· ' + (set().company || 'Estimates & invoices');
   if (h.startsWith('e-') || h.startsWith('i-') || h.startsWith('o-')) return editor(h);
   if (h.startsWith('c-')) return custEditor(h);
   if (h.startsWith('w-')) return woEditor(h);
   if (h.startsWith('v-')) return previewView(h.slice(2));
+  if (h.startsWith('j-')) return jobView(h.slice(2));
   (views[h] || home)();
   scrollTo(0, 0);
+  const on = document.querySelector('nav a.on'); if (on && on.scrollIntoView) on.scrollIntoView({block: 'nearest', inline: 'center'});
 }
 addEventListener('hashchange', () => { if (dirty) flush(); draft = null; dirty = false; route(); });
 
@@ -121,6 +123,7 @@ function home() {
    <div class="kpi"><small>Unpaid invoices</small><b>${money(unpaid.reduce((s, r) => s + calc(r).bal, 0))}</b><em>${unpaid.length} open · ${unpaid.filter(i => invStatus(i) === 'Overdue').length} overdue</em></div>
    <div class="kpi"><small>Collected this month</small><b>${money(coll)}</b><em>Win rate ${won + dec ? Math.round(won / (won + dec) * 100) + '%' : '—'}</em></div>
   </div>
+  ${typeof perfCard === 'function' ? perfCard() : ''}
   ${jobsCard()}
   <div class="card"><div class="row"><h2>Recent estimates</h2><span class="sp"></span><a href="#estimates">See all</a></div>${estTable(es.sort((a, b) => (b.updated || '').localeCompare(a.updated || '')).slice(0, 6))}</div>
   ${unpaid.length ? `<div class="card sec"><h2>Waiting on payment</h2>${invTable(unpaid)}</div>` : ''}
@@ -325,6 +328,7 @@ function woEditor(h) {
    ${w.started ? `<p class="note sec">Started ${esc(fmtD(w.started))}</p>` : ''}${w.completed ? `<p class="note">Completed ${esc(fmtD(w.completed))}</p>` : ''}
    <div class="sec" style="display:grid;gap:8px">
     <button class="btn pri" id="pdf">Work order PDF (no prices)</button>
+    ${w.estId && S.recs[w.estId] ? `<a class="btn" href="#j-${esc(w.estId)}">Job costs &amp; to-dos</a>` : ''}
     ${w.estId && S.recs[w.estId] ? (inv ? `<a class="btn" href="#${esc(est.invoiceId)}">Open invoice ${esc(inv.no)}</a>` : `<button class="btn dark" id="winv">${w.status === 'Completed' ? 'Create invoice' : 'Create invoice now'}</button>`) : ''}
     <button class="btn ghost" id="del" style="color:var(--bad)">Delete work order</button>
    </div></div></div></div>`;
@@ -337,7 +341,7 @@ function woEditor(h) {
     document.querySelectorAll('[data-tr]').forEach(b => b.onclick = () => { t.splice(+b.dataset.tr, 1); drawTasks(); ch(); }); };
   drawTasks(); loadLibs().catch(() => { libs = null; });
   $('#addT').onclick = () => { w.tasks = w.tasks || []; w.tasks.push({text:'', done:false}); drawTasks(); ch(); const all = document.querySelectorAll('[data-tt]'); all[all.length - 1].focus(); };
-  document.querySelectorAll('[data-w]').forEach(i => i[i.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => { w[i.dataset.w] = i.value; if (i.dataset.w === 'sched' && i.value && w.status === 'New') { w.status = 'Scheduled'; flush(); woEditor(h); return; } ch(); });
+  document.querySelectorAll('[data-w]').forEach(i => i[i.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => { w[i.dataset.w] = i.value; if (['sched','time','crew'].includes(i.dataset.w) && typeof gSyncSoon === 'function') setTimeout(() => gSyncSoon(h), 300); if (i.dataset.w === 'sched' && i.value && w.status === 'New') { w.status = 'Scheduled'; flush(); woEditor(h); return; } ch(); });
   document.querySelectorAll('[data-ws]').forEach(b => b.onclick = () => { w.status = b.dataset.ws; if (w.status === 'Started' && !w.started) w.started = today(); if (w.status === 'Completed' && !w.completed) w.completed = today(); flush(); woEditor(h); });
   $('#pdf').onclick = () => woPdf(w);
   if ($('#winv')) $('#winv').onclick = () => { flush(); draft = null; const id = convertToInvoice(w.estId); location.hash = id; };
@@ -445,6 +449,7 @@ function editor(h) {
     <button class="btn ${inv || !['Draft','Sent'].includes(d.status) ? 'pri' : ''}" id="pv">Preview</button>
     ${!inv && d.status === 'Draft' ? '<button class="btn" id="svd">Save draft</button>' : ''}
     <button class="btn" id="pdf">${inv ? 'Send / download PDF' : 'Download PDF'}</button>
+    ${(!inv && !co && d.status === 'Approved') || (inv && d.estId && S.recs[d.estId]) ? `<a class="btn" href="#j-${esc(inv ? d.estId : h)}">Job costs &amp; to-dos</a>` : ''}
     ${!inv && !co && d.status === 'Approved' ? `<button class="btn dark" id="mkWO">${recs('wo').some(w => w.estId === h) ? 'Open work order' : 'Create work order'}</button>` : ''}
     ${!inv && !co && d.status === 'Approved' && !d.invoiceId ? '<button class="btn dark" id="conv">Convert to invoice</button>' : ''}
     ${inv ? '<button class="btn" id="msg">Copy payment reminder</button>' : co ? '' : '<button class="btn" id="dup">Duplicate</button>'}
@@ -620,5 +625,323 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !reloaded && !dirty) { reloaded = true; location.reload(); } }); // new version installed: load it
   navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(r => r.update()).catch(() => {});
 }
+/* MTreno — Calendar (with two-way Google Calendar sync), To-do list, and business performance chart.
+   Loaded after app.js; uses its helpers (S, recs, put, uid, esc, money, num, today, addDays, fmtD, calc, custName, toast, modal, set). */
+
+/* =========================================================================
+   Business performance chart (dashboard)
+   ========================================================================= */
+function monthKeys(n) { const out = []; const d = new Date(today() + 'T12:00'); d.setDate(1); for (let i = n - 1; i >= 0; i--) { const x = new Date(d); x.setMonth(d.getMonth() - i); out.push(x.toISOString().slice(0, 7)); } return out; }
+const monLabel = k => new Date(k + '-15T12:00').toLocaleDateString('en-US', {month: 'short'});
+function perfData(n = 12) {
+  const keys = monthKeys(n), won = Object.fromEntries(keys.map(k => [k, 0])), got = Object.fromEntries(keys.map(k => [k, 0])), jobs = Object.fromEntries(keys.map(k => [k, 0]));
+  const apDate = r => (r.approved || r.respondedAt || r.sent || r.date || '').slice(0, 7);
+  recs('est').filter(e => e.status === 'Approved').forEach(e => { const k = apDate(e); if (k in won) { won[k] += calc(e).total; jobs[k]++; } });
+  recs('co').filter(e => e.status === 'Approved').forEach(e => { const k = apDate(e); if (k in won) won[k] += calc(e).total; });
+  recs('inv').forEach(i => (i.payments || []).forEach(p => { const k = (p.date || '').slice(0, 7); if (k in got) got[k] += num(p.amount); }));
+  return keys.map(k => ({k, won: won[k], got: got[k], jobs: jobs[k]}));
+}
+function perfCard() {
+  const d = perfData(12), max = Math.max(1, ...d.flatMap(x => [x.won, x.got]));
+  const nice = (() => { const p = Math.pow(10, Math.floor(Math.log10(max))); return Math.ceil(max / p) * p; })();
+  const yr = today().slice(0, 4), ytd = { won: 0, got: 0, jobs: 0 };
+  recs('est').filter(e => e.status === 'Approved' && (e.approved || e.date || '').startsWith(yr)).forEach(e => { ytd.won += calc(e).total; ytd.jobs++; });
+  recs('co').filter(e => e.status === 'Approved' && (e.approved || e.date || '').startsWith(yr)).forEach(e => ytd.won += calc(e).total);
+  recs('inv').forEach(i => (i.payments || []).forEach(p => { if ((p.date || '').startsWith(yr)) ytd.got += num(p.amount); }));
+  const W = 720, H = 240, L = 54, B = 26, T = 10, cw = (W - L - 8) / d.length, bw = Math.min(16, cw / 3);
+  const y = v => T + (H - T - B) * (1 - v / nice);
+  const grid = [0, .25, .5, .75, 1].map(f => `<line x1="${L}" x2="${W - 4}" y1="${y(nice * f)}" y2="${y(nice * f)}" class="pg"/><text x="${L - 6}" y="${y(nice * f) + 4}" text-anchor="end" class="pt">${nice * f >= 1000 ? '$' + Math.round(nice * f / 1000) + 'k' : '$' + Math.round(nice * f)}</text>`).join('');
+  const bars = d.map((x, i) => { const cx = L + cw * i + cw / 2;
+    return `<g><title>${monLabel(x.k)} ${x.k.slice(0, 4)} — Approved ${money(x.won)} (${x.jobs} job${x.jobs === 1 ? '' : 's'}) · Collected ${money(x.got)}</title>
+      <rect x="${cx - bw - 1}" y="${y(x.won)}" width="${bw}" height="${Math.max(0, H - B - y(x.won))}" rx="3" class="pb1"/>
+      <rect x="${cx + 1}" y="${y(x.got)}" width="${bw}" height="${Math.max(0, H - B - y(x.got))}" rx="3" class="pb2"/>
+      <text x="${cx}" y="${H - 8}" text-anchor="middle" class="pt">${monLabel(x.k)}</text></g>`; }).join('');
+  const best = d.reduce((a, x) => x.won > a.won ? x : a, d[0]);
+  return `<div class="card sec perf"><div class="row"><h2>Business performance</h2><span class="sp"></span>
+    <span class="lg"><i class="pb1"></i>Approved work</span><span class="lg"><i class="pb2"></i>Collected</span></div>
+    <div class="grid3 sec perf-kpi"><div><small>Approved in ${yr}</small><b>${money(ytd.won)}</b><em>${ytd.jobs} jobs</em></div>
+      <div><small>Collected in ${yr}</small><b>${money(ytd.got)}</b><em>payments recorded</em></div>
+      <div><small>Average job</small><b>${money(ytd.jobs ? ytd.won / ytd.jobs : 0)}</b><em>${best.won ? 'Best month: ' + monLabel(best.k) : 'last 12 months'}</em></div></div>
+    <svg viewBox="0 0 ${W} ${H}" class="perf-svg" role="img" aria-label="Approved work and money collected by month, last 12 months">${grid}${bars}</svg>
+    <p class="note">Last 12 months. Approved work counts estimates and change orders by the date the customer approved; collected counts payments recorded on invoices.</p></div>`;
+}
+
+/* =========================================================================
+   To-do list — per job (approved estimates / invoices) + General
+   ========================================================================= */
+const todosFor = job => recs('todo').filter(t => (t.job || '') === job).sort((a, b) => (a.done - b.done) || (a.due || '9').localeCompare(b.due || '9') || (a.created || '').localeCompare(b.created || ''));
+function jobLabel(id) { const r = S.recs[id]; if (!r) return 'Job'; return `${custName(r.cust) || 'Customer'} — ${r.title || r.no}`; }
+function todos() {
+  const show = window.__todoShow || 'open';
+  const jobs = recs('est').filter(e => e.status === 'Approved').map(e => ({id: e.id, e}))
+    .map(j => ({...j, items: todosFor(j.id), inv: j.e.invoiceId && S.recs[j.e.invoiceId], wo: j.e.woId && S.recs[j.e.woId]}))
+    .filter(j => j.items.length || !(j.wo && ['Completed','Closed'].includes(j.wo.status)) || show === 'all')
+    .sort((a, b) => (b.items.filter(t => !t.done).length - a.items.filter(t => !t.done).length) || (b.e.approved || b.e.date || '').localeCompare(a.e.approved || a.e.date || ''));
+  const openCount = recs('todo').filter(t => !t.done).length, overdue = recs('todo').filter(t => !t.done && t.due && t.due < today()).length;
+  const group = (id, title, sub) => { const it = todosFor(id).filter(t => show === 'all' || !t.done || t.doneAt === today());
+    return `<div class="card sec todo-g" data-job="${esc(id)}"><div class="row"><div><h3>${title}</h3>${sub ? `<div class="note">${sub}</div>` : ''}</div><span class="sp"></span>${it.length ? `<span class="pill">${it.filter(t => !t.done).length} open</span>` : ''}</div>
+      <div class="todo-l">${it.map(t => `<div class="todo ${t.done ? 'done' : ''} ${!t.done && t.due && t.due < today() ? 'late' : ''}">
+        <input type="checkbox" data-td="${esc(t.id)}" ${t.done ? 'checked' : ''} aria-label="Done">
+        <textarea rows="1" data-tx="${esc(t.id)}" aria-label="Task">${esc(t.text)}</textarea>
+        <input type="date" data-tdue="${esc(t.id)}" value="${esc(t.due || '')}" aria-label="Due date">
+        <button class="btn ghost sm" data-tdel="${esc(t.id)}" aria-label="Delete task">✕</button></div>`).join('')}</div>
+      <form class="row todo-add" data-add="${esc(id)}"><input placeholder="Add a task…" aria-label="New task"><input type="date" aria-label="Due date" style="max-width:170px"><button class="btn sm pri">Add</button></form></div>`; };
+  $('#app').innerHTML = `<div class="row"><h1>To-do</h1><span class="sp"></span><div class="chips">${[['open','Open'],['all','Show done']].map(([k, l]) => `<button class="chip ${show === k ? 'on' : ''}" data-show="${k}">${l}</button>`).join('')}</div></div>
+    <p class="note">${openCount} open task${openCount === 1 ? '' : 's'}${overdue ? ` · <b style="color:var(--bad)">${overdue} overdue</b>` : ''}. Tasks with a due date also show on your calendar.</p>
+    ${group('', 'General', 'Anything not tied to one job')}
+    ${jobs.map(j => group(j.id, esc(jobLabel(j.id)), `${esc(j.e.no)}${j.inv ? ' · ' + esc(j.inv.no) + ' ' + esc(invStatus({...j.inv})) : ' · approved'}${j.wo ? ' · ' + esc(j.wo.no) + ' ' + esc(j.wo.status) : ''}`)).join('')}
+    ${jobs.length ? '' : '<p class="note sec">Approved jobs will appear here so you can add tasks to each one.</p>'}`;
+  bindTodos(todos);
+}
+function bindTodos(redraw) {
+  const save = (id, patch) => { const t = {...S.recs[id], ...patch, updated: new Date().toISOString()}; put(id, t); };
+  document.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { window.__todoShow = b.dataset.show; redraw(); });
+  document.querySelectorAll('[data-td]').forEach(c => c.onchange = () => { save(c.dataset.td, {done: c.checked, doneAt: c.checked ? today() : ''}); c.closest('.todo').classList.toggle('done', c.checked); });
+  document.querySelectorAll('[data-tx]').forEach(t => { fit(t); t.oninput = () => { clearTimeout(t.k); t.k = setTimeout(() => save(t.dataset.tx, {text: t.value}), 600); }; });
+  document.querySelectorAll('[data-tdue]').forEach(i => i.onchange = () => save(i.dataset.tdue, {due: i.value}));
+  document.querySelectorAll('[data-tdel]').forEach(b => b.onclick = () => { put(b.dataset.tdel, null); redraw(); });
+  document.querySelectorAll('form[data-add]').forEach(f => f.onsubmit = e => { e.preventDefault(); const [tx, du] = f.querySelectorAll('input'); if (!tx.value.trim()) return;
+    put('t-' + uid(), {kind: 'todo', job: f.dataset.add, text: tx.value.trim(), due: du.value, done: false, created: new Date().toISOString()}); redraw();
+    const nf = document.querySelector(`form[data-add="${CSS.escape(f.dataset.add)}"] input`); if (nf) nf.focus(); });
+}
+/* Small to-do panel inside an estimate / invoice / work order */
+function jobTodosCard(jobId) {
+  if (!jobId || !S.recs[jobId]) return '';
+  const it = todosFor(jobId);
+  return `<div class="card sec todo-g" data-job="${esc(jobId)}"><div class="row"><h2>To-do for this job</h2><span class="sp"></span><a href="#todos">All to-dos</a></div>
+    <div class="todo-l">${it.map(t => `<div class="todo ${t.done ? 'done' : ''}"><input type="checkbox" data-td="${esc(t.id)}" ${t.done ? 'checked' : ''} aria-label="Done"><textarea rows="1" data-tx="${esc(t.id)}" aria-label="Task">${esc(t.text)}</textarea><input type="date" data-tdue="${esc(t.id)}" value="${esc(t.due || '')}" aria-label="Due date"><button class="btn ghost sm" data-tdel="${esc(t.id)}" aria-label="Delete task">✕</button></div>`).join('')}</div>
+    <form class="row todo-add" data-add="${esc(jobId)}"><input placeholder="Add a task for this job…" aria-label="New task"><input type="date" aria-label="Due date" style="max-width:170px"><button class="btn sm pri">Add</button></form></div>`;
+}
+
+/* =========================================================================
+   Google Calendar (two-way) — browser-only OAuth via Google Identity Services
+   ========================================================================= */
+const G = { token: null, exp: 0, client: null, loading: null };
+try { const s = JSON.parse(sessionStorage.getItem('mt_gtok') || 'null'); if (s && s.exp > Date.now() + 60000) { G.token = s.token; G.exp = s.exp; } } catch (e) {}
+const gReady = () => G.token && G.exp > Date.now() + 30000;
+const gCid = () => (set().googleClientId || '').trim();
+function gLoad() { if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve(); if (G.loading) return G.loading;
+  G.loading = new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = ok; s.onerror = () => { G.loading = null; no(new Error('Could not load Google sign-in')); }; document.head.appendChild(s); }); return G.loading; }
+async function gConnect(silent) {
+  if (!gCid()) throw new Error('Google Calendar is not set up yet.');
+  await gLoad();
+  return new Promise((ok, no) => {
+    G.client = google.accounts.oauth2.initTokenClient({client_id: gCid(), scope: 'https://www.googleapis.com/auth/calendar.events',
+      callback: r => { if (r.error) return no(new Error(r.error_description || r.error)); G.token = r.access_token; G.exp = Date.now() + (r.expires_in || 3600) * 1000;
+        try { sessionStorage.setItem('mt_gtok', JSON.stringify({token: G.token, exp: G.exp})); } catch (e) {}
+        put('settings', {...set(), googleConnected: true}); ok(); },
+      error_callback: e => no(new Error(e && e.type === 'popup_closed' ? 'Google sign-in was closed.' : 'Google sign-in failed.'))});
+    G.client.requestAccessToken({prompt: silent ? '' : (set().googleConnected ? '' : 'consent')});
+  });
+}
+async function gApi(path, opt = {}) {
+  if (!gReady()) throw new Error('not-connected');
+  const r = await fetch('https://www.googleapis.com/calendar/v3/' + path, {...opt, headers: {Authorization: 'Bearer ' + G.token, 'Content-Type': 'application/json', ...(opt.headers || {})}});
+  if (r.status === 401) { G.token = null; sessionStorage.removeItem('mt_gtok'); throw new Error('not-connected'); }
+  if (r.status === 204) return null;
+  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error((j.error && j.error.message) || ('Google Calendar error ' + r.status)); e.status = r.status; throw e; } return j;
+}
+const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Denver';
+function parseTime(t) { const m = String(t || '').trim().toLowerCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(a|p)?\.?m?\.?/); if (!m) return null;
+  let h = +m[1], mi = +(m[2] || 0); if (m[3] === 'p' && h < 12) h += 12; if (m[3] === 'a' && h === 12) h = 0; if (!m[3] && h >= 1 && h <= 6) h += 12; if (h > 23 || mi > 59) return null;
+  return String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0'); }
+const plusHours = (date, hm, n) => { const d = new Date(date + 'T' + hm + ':00'); d.setHours(d.getHours() + n); return d.toISOString().slice(0, 10) + 'T' + d.toTimeString().slice(0, 5) + ':00'; };
+function woEvent(w) {
+  const c = S.recs[w.cust] || {}, hm = parseTime(w.time), e = S.recs[w.estId] || {};
+  const lines = [`${w.no}${e.no ? ' · ' + e.no : ''} — ${w.title || e.title || ''}`, c.phone ? 'Phone: ' + c.phone : '', w.crew ? 'Crew: ' + w.crew : '', '', ...(w.tasks || []).filter(t => !t.done).slice(0, 15).map(t => '☐ ' + t.text), '', 'Open in MTreno: ' + location.origin + '/#' + w.id];
+  const ev = {summary: `${custName(w.cust) || 'Job'} — ${w.title || e.title || w.no}`, location: w.addr || c.addr || '', description: lines.filter((x, i, a) => x || a[i - 1]).join('\n'),
+    extendedProperties: {private: {mtrenoId: w.id}}, colorId: '6'};
+  if (hm) { ev.start = {dateTime: w.sched + 'T' + hm + ':00', timeZone: TZ}; ev.end = {dateTime: plusHours(w.sched, hm, num(w.hours) || 2), timeZone: TZ}; }
+  else { ev.start = {date: w.sched}; ev.end = {date: addDays(w.sched, 1)}; }
+  return ev;
+}
+/* Push one work order to Google (create / update / delete). Quiet unless asked. */
+async function gSyncWO(id, loud) {
+  const w = S.recs[id]; if (!w || !gCid()) return;
+  if (!gReady()) { if (loud) toast('Connect Google Calendar on the Calendar tab first'); return; }
+  try {
+    if (!w.sched || w.status === 'Closed' && !w.gcalId) { if (w.gcalId && !w.sched) { await gApi('calendars/primary/events/' + encodeURIComponent(w.gcalId), {method: 'DELETE'}).catch(() => {}); put(id, {...S.recs[id], gcalId: ''}); } return; }
+    const body = JSON.stringify(woEvent(w)); let ev;
+    if (w.gcalId) ev = await gApi('calendars/primary/events/' + encodeURIComponent(w.gcalId), {method: 'PATCH', body}).catch(e => e.status === 404 || e.status === 410 ? null : Promise.reject(e));
+    if (!ev) ev = await gApi('calendars/primary/events', {method: 'POST', body});
+    put(id, {...S.recs[id], gcalId: ev.id, gcalSynced: new Date().toISOString()});
+    if (loud) toast('Saved to Google Calendar');
+  } catch (e) { if (e.message !== 'not-connected') toast('Google Calendar: ' + e.message); }
+}
+let gSyncT = {};
+function gSyncSoon(id) { clearTimeout(gSyncT[id]); gSyncT[id] = setTimeout(() => gSyncWO(id), 1500); }
+/* Pull: Google → MTreno. If a job's event was moved in Google Calendar, move the work order too. */
+function gPullMoves(events) {
+  let moved = 0;
+  events.forEach(ev => { const id = ev.extendedProperties && ev.extendedProperties.private && ev.extendedProperties.private.mtrenoId; const w = id && S.recs[id]; if (!w || w.kind !== 'wo') return;
+    if (ev.status === 'cancelled') return;
+    const date = ev.start.date || (ev.start.dateTime || '').slice(0, 10), hm = ev.start.dateTime ? ev.start.dateTime.slice(11, 16) : '';
+    const cur = parseTime(w.time) || '';
+    if (date && (date !== w.sched || (hm && hm !== cur))) { const nt = hm ? new Date('2000-01-01T' + hm).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).toLowerCase() : w.time;
+      put(id, {...w, sched: date, time: hm ? nt : w.time, gcalId: ev.id, status: w.status === 'New' ? 'Scheduled' : w.status, updated: new Date().toISOString()}); moved++; } });
+  if (moved) toast(moved + ' job' + (moved === 1 ? '' : 's') + ' updated from Google Calendar');
+}
+
+/* =========================================================================
+   Calendar view
+   ========================================================================= */
+let calMonth = null, gEvents = {}, gErr = '';
+async function gFetchMonth(ym) {
+  const a = new Date(ym + '-01T00:00'); a.setDate(a.getDate() - 7); const b = new Date(ym + '-01T00:00'); b.setMonth(b.getMonth() + 1); b.setDate(b.getDate() + 7);
+  const j = await gApi(`calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=2500&timeMin=${encodeURIComponent(a.toISOString())}&timeMax=${encodeURIComponent(b.toISOString())}`);
+  gEvents[ym] = j.items || []; gPullMoves(gEvents[ym]); return gEvents[ym];
+}
+function calItems(ym) {
+  const out = {}; const add = (d, it) => { if (!d) return; (out[d] = out[d] || []).push(it); };
+  recs('wo').filter(w => w.sched && w.status !== 'Closed').forEach(w => add(w.sched, {t: 'job', label: (w.time ? w.time + ' ' : '') + (custName(w.cust) || w.no), sub: w.title || w.no, href: '#' + w.id, cls: 'c-job c-' + w.status, synced: !!w.gcalId}));
+  recs('inv').filter(i => i.due && invStatus(i) !== 'Paid').forEach(i => add(i.due, {t: 'due', label: 'Due: ' + (custName(i.cust) || i.no), sub: i.no + ' · ' + money(calc(i).bal), href: '#' + i.id, cls: 'c-due'}));
+  recs('est').filter(e => ['Sent'].includes(e.status) && e.valid).forEach(e => add(e.valid, {t: 'exp', label: 'Estimate expires: ' + (custName(e.cust) || e.no), sub: e.no, href: '#' + e.id, cls: 'c-exp'}));
+  recs('todo').filter(t => t.due && !t.done).forEach(t => add(t.due, {t: 'todo', label: '☐ ' + t.text, sub: t.job ? jobLabel(t.job) : 'General', href: '#todos', cls: 'c-todo'}));
+  (gEvents[ym] || []).filter(ev => ev.status !== 'cancelled' && !(ev.extendedProperties && ev.extendedProperties.private && ev.extendedProperties.private.mtrenoId)).forEach(ev => {
+    const d = ev.start.date || (ev.start.dateTime || '').slice(0, 10), tm = ev.start.dateTime ? new Date(ev.start.dateTime).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).toLowerCase() : '';
+    if (ev.start.date && ev.end && ev.end.date) { let x = ev.start.date; while (x < ev.end.date) { add(x, {t: 'g', label: ev.summary || '(busy)', sub: 'Google Calendar', href: ev.htmlLink, ext: true, cls: 'c-g'}); x = addDays(x, 1); } }
+    else add(d, {t: 'g', label: (tm ? tm + ' ' : '') + (ev.summary || '(busy)'), sub: 'Google Calendar' + (ev.location ? ' · ' + ev.location : ''), href: ev.htmlLink, ext: true, cls: 'c-g'}); });
+  return out;
+}
+function calendar() {
+  calMonth = calMonth || today().slice(0, 7);
+  const ym = calMonth, first = new Date(ym + '-01T12:00'), startDow = first.getDay(), dim = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const items = calItems(ym), tdy = today(), cid = gCid(), conn = gReady();
+  const cells = []; for (let i = 0; i < startDow; i++) cells.push(null); for (let d = 1; d <= dim; d++) cells.push(ym + '-' + String(d).padStart(2, '0')); while (cells.length % 7) cells.push(null);
+  const it = x => `<a class="ci ${x.cls}" href="${esc(x.href)}" ${x.ext ? 'target="_blank" rel="noopener"' : ''} title="${esc(x.label + ' — ' + x.sub)}">${esc(x.label)}</a>`;
+  const listDays = Object.keys(items).filter(d => d.startsWith(ym)).sort();
+  const unsched = recs('wo').filter(w => !w.sched && ['New','Scheduled'].includes(w.status));
+  $('#app').innerHTML = `<div class="row"><h1>Calendar</h1><span class="sp"></span>
+    ${cid ? (conn ? `<span class="pill p-Approved">Google Calendar connected</span><button class="btn sm" id="gSyncAll">Sync jobs</button>` : `<button class="btn pri" id="gConn">Connect Google Calendar</button>`) : `<button class="btn" id="gSetup">Set up Google Calendar</button>`}
+    <button class="btn pri" id="calNew">+ Event</button></div>
+    ${gErr ? `<div class="banner">${esc(gErr)}</div>` : ''}
+    <div class="row sec cal-nav"><button class="btn sm" data-m="-1" aria-label="Previous month">‹</button><h2 style="min-width:190px;text-align:center">${first.toLocaleDateString('en-US', {month: 'long', year: 'numeric'})}</h2><button class="btn sm" data-m="1" aria-label="Next month">›</button><button class="btn sm ghost" data-m="0">Today</button><span class="sp"></span>
+      <span class="lg"><i class="c-job"></i>Jobs</span><span class="lg"><i class="c-todo"></i>To-dos</span><span class="lg"><i class="c-due"></i>Invoices due</span>${conn ? '<span class="lg"><i class="c-g"></i>Google</span>' : ''}</div>
+    <div class="cal card"><div class="cal-h">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d => `<div>${d}</div>`).join('')}</div>
+      <div class="cal-g">${cells.map(d => d ? `<div class="cd ${d === tdy ? 'today' : ''} ${d < tdy ? 'past' : ''}" data-day="${d}"><span class="dn">${+d.slice(8)}</span>${(items[d] || []).slice(0, 4).map(it).join('')}${(items[d] || []).length > 4 ? `<span class="more">+${items[d].length - 4} more</span>` : ''}</div>` : '<div class="cd off"></div>').join('')}</div></div>
+    <div class="cal-list sec">${listDays.length ? listDays.map(d => `<div class="card sec ${d === tdy ? 'today' : ''}"><h3>${fmtD(d)}${d === tdy ? ' · Today' : ''}</h3>${items[d].map(x => `<a class="cl ${x.cls}" href="${esc(x.href)}" ${x.ext ? 'target="_blank" rel="noopener"' : ''}><b>${esc(x.label)}</b><span class="note">${esc(x.sub)}</span></a>`).join('')}</div>`).join('') : '<p class="note">Nothing scheduled this month.</p>'}</div>
+    ${unsched.length ? `<div class="card sec"><h2>Jobs waiting for a date</h2>${unsched.map(w => `<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><a href="#${esc(w.id)}"><b>${esc(custName(w.cust) || w.no)}</b></a><span class="note">${esc(w.no)} · ${esc(w.title || '')}</span><span class="sp"></span><input type="date" data-sched="${esc(w.id)}" style="max-width:170px" aria-label="Schedule ${esc(w.no)}"></div>`).join('')}</div>` : ''}`;
+  document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { const m = +b.dataset.m; if (!m) calMonth = today().slice(0, 7); else { const d = new Date(ym + '-15T12:00'); d.setMonth(d.getMonth() + m); calMonth = d.toISOString().slice(0, 7); } calendar(); calRefresh(); });
+  document.querySelectorAll('.cd[data-day]').forEach(c => c.ondblclick = () => newEventModal(c.dataset.day));
+  document.querySelectorAll('[data-sched]').forEach(i => i.onchange = () => { const w = S.recs[i.dataset.sched]; put(i.dataset.sched, {...w, sched: i.value, status: w.status === 'New' ? 'Scheduled' : w.status, updated: new Date().toISOString()}); gSyncSoon(i.dataset.sched); calendar(); });
+  $('#calNew').onclick = () => newEventModal(tdy >= ym ? (tdy.startsWith(ym) ? tdy : ym + '-01') : ym + '-01');
+  if ($('#gSetup')) $('#gSetup').onclick = gSetupModal;
+  if ($('#gConn')) $('#gConn').onclick = async () => { gErr = ''; try { await gConnect(); toast('Google Calendar connected'); await calRefresh(true); } catch (e) { gErr = e.message; calendar(); } };
+  if ($('#gSyncAll')) $('#gSyncAll').onclick = async () => { const ws = recs('wo').filter(w => w.sched && w.status !== 'Closed'); for (const w of ws) await gSyncWO(w.id); toast(ws.length + ' job' + (ws.length === 1 ? '' : 's') + ' synced to Google Calendar'); calRefresh(true); };
+}
+async function calRefresh(force) {
+  if (!gReady() || !calMonth) return;
+  if (gEvents[calMonth] && !force) return;
+  try { await gFetchMonth(calMonth); gErr = ''; } catch (e) { gErr = e.message === 'not-connected' ? '' : 'Google Calendar: ' + e.message; }
+  if ((location.hash.slice(1) || 'home') === 'calendar') calendar();
+}
+function newEventModal(day) {
+  const jobs = recs('wo').filter(w => !['Closed'].includes(w.status));
+  modal(`<h2>New event</h2>
+    <div class="grid2 sec"><div><label for="ne_d">Date</label><input type="date" id="ne_d" value="${esc(day)}"></div><div><label for="ne_t">Time (optional)</label><input id="ne_t" placeholder="9:00 am"></div></div>
+    <div class="sec"><label for="ne_k">What is it?</label><select id="ne_k"><option value="todo">To-do (saved in MTreno)</option>${jobs.length ? '<option value="job">Schedule a work order</option>' : ''}${gReady() ? '<option value="g">Google Calendar event (estimate visit, meeting…)</option>' : ''}</select></div>
+    <div class="sec" id="ne_jw" hidden><label for="ne_j">Work order</label><select id="ne_j">${jobs.map(w => `<option value="${esc(w.id)}">${esc(w.no)} · ${esc(custName(w.cust))} — ${esc(w.title || '')}</option>`).join('')}</select></div>
+    <div class="sec" id="ne_tw"><label for="ne_x">Title</label><input id="ne_x" placeholder="Estimate walk-through at the Smith house"></div>
+    <div class="sec" id="ne_lw" hidden><label for="ne_l">Address (optional)</label><input id="ne_l"></div>
+    <div class="row sec"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="ne_go">Save</button></div>`);
+  const k = $('#ne_k'), sync = () => { $('#ne_jw').hidden = k.value !== 'job'; $('#ne_tw').hidden = k.value === 'job'; $('#ne_lw').hidden = k.value !== 'g'; };
+  k.onchange = sync; if (!gReady() && !jobs.length) k.value = 'todo'; sync();
+  $('#ne_go').onclick = async () => { const d = $('#ne_d').value, t = $('#ne_t').value.trim(), x = $('#ne_x').value.trim(); if (!d) { toast('Pick a date'); return; }
+    if (k.value === 'todo') { if (!x) { toast('Add a title'); return; } put('t-' + uid(), {kind: 'todo', job: '', text: (t ? t + ' — ' : '') + x, due: d, done: false, created: new Date().toISOString()}); }
+    else if (k.value === 'job') { const id = $('#ne_j').value, w = S.recs[id]; put(id, {...w, sched: d, time: t || w.time, status: w.status === 'New' ? 'Scheduled' : w.status, updated: new Date().toISOString()}); gSyncSoon(id); }
+    else { if (!x) { toast('Add a title'); return; } const hm = parseTime(t); const ev = {summary: x, location: $('#ne_l').value.trim(), start: hm ? {dateTime: d + 'T' + hm + ':00', timeZone: TZ} : {date: d}, end: hm ? {dateTime: plusHours(d, hm, 1), timeZone: TZ} : {date: addDays(d, 1)}};
+      try { await gApi('calendars/primary/events', {method: 'POST', body: JSON.stringify(ev)}); toast('Added to Google Calendar'); } catch (e) { toast('Google Calendar: ' + e.message); return; } }
+    $('#layer').innerHTML = ''; calendar(); calRefresh(true); };
+}
+function gSetupModal() {
+  modal(`<h2>Connect Google Calendar</h2>
+    <p>Paste the <b>OAuth Client ID</b> from your Google Cloud project (it ends in <code>.apps.googleusercontent.com</code>). Claude can walk you through creating it.</p>
+    <label for="g_cid">Client ID</label><input id="g_cid" value="${esc(gCid())}" placeholder="1234567890-abc123.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
+    <div class="row sec"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="g_save">Save &amp; connect</button></div>`);
+  $('#g_save').onclick = async () => { const v = $('#g_cid').value.trim(); if (!/\.apps\.googleusercontent\.com$/.test(v)) { toast('That doesn’t look like a Google Client ID'); return; }
+    await put('settings', {...set(), googleClientId: v}); $('#layer').innerHTML = ''; gErr = '';
+    try { await gConnect(); toast('Google Calendar connected'); await calRefresh(true); } catch (e) { gErr = e.message; } calendar(); };
+}
+
+/* =========================================================================
+   Job costs — expenses per approved estimate / work order, with profit report
+   ========================================================================= */
+const EXP_CATS = ['Materials', 'Subcontractor / labor', 'Equipment rental', 'Permits & fees', 'Dump / disposal', 'Fuel / travel', 'Other'];
+const expFor = job => recs('exp').filter(x => x.job === job).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created || '').localeCompare(a.created || ''));
+function jobFin(id) {
+  const e = S.recs[id] || {}, contract = revisedTotal(id), xs = expFor(id), cost = xs.reduce((a, x) => a + num(x.amount), 0);
+  const invs = recs('inv').filter(i => i.estId === id || i.id === e.invoiceId), paid = invs.reduce((a, i) => a + calc(i).paid, 0);
+  const byCat = {}; xs.forEach(x => byCat[x.cat || 'Other'] = (byCat[x.cat || 'Other'] || 0) + num(x.amount));
+  return {e, contract, cost, profit: contract - cost, margin: contract ? (contract - cost) / contract * 100 : 0, paid, invs, xs, byCat};
+}
+const pct = v => (Math.round(v * 10) / 10).toFixed(1) + '%';
+function jobs() {
+  const yr = window.__jobYr || today().slice(0, 4);
+  const list = recs('est').filter(e => e.status === 'Approved').filter(e => yr === 'all' || (e.approved || e.date || '').startsWith(yr))
+    .map(e => ({...jobFin(e.id), id: e.id})).sort((a, b) => (b.e.approved || b.e.date || '').localeCompare(a.e.approved || a.e.date || ''));
+  const T = list.reduce((a, j) => ({c: a.c + j.contract, x: a.x + j.cost, p: a.p + j.paid}), {c: 0, x: 0, p: 0});
+  const yrs = [...new Set(recs('est').filter(e => e.status === 'Approved').map(e => (e.approved || e.date || '').slice(0, 4)).filter(Boolean))].sort().reverse();
+  $('#app').innerHTML = `<div class="row"><h1>Job costs</h1><span class="sp"></span><div class="chips">${[...yrs, 'all'].map(y => `<button class="chip ${yr === y ? 'on' : ''}" data-yr="${y}">${y === 'all' ? 'All years' : y}</button>`).join('')}</div></div>
+   <p class="note">Every approved job with its contract (including change orders), what you spent, and your profit. Open a job to log expenses.</p>
+   <div class="kpis"><div class="kpi"><small>Contract value</small><b>${money(T.c)}</b><em>${list.length} jobs</em></div><div class="kpi"><small>Expenses</small><b>${money(T.x)}</b><em>logged on jobs</em></div>
+    <div class="kpi"><small>Gross profit</small><b>${money(T.c - T.x)}</b><em>${T.c ? pct((T.c - T.x) / T.c * 100) + ' margin' : '—'}</em></div><div class="kpi"><small>Collected</small><b>${money(T.p)}</b><em>${money(Math.max(0, T.c - T.p))} still owed</em></div></div>
+   <div class="card"><table class="list"><thead><tr><th>Job</th><th class="hm">Approved</th><th class="num">Contract</th><th class="num">Expenses</th><th class="num">Profit</th><th class="num hm">Margin</th></tr></thead><tbody>
+   ${list.map(j => `<tr class="click" data-go="#j-${esc(j.id)}"><td><b>${esc(custName(j.e.cust) || j.e.no)}</b><div class="note">${esc(j.e.no)} · ${esc(j.e.title || '')}</div></td><td class="hm">${esc(fmtD((j.e.approved || j.e.date || '').slice(0, 10)))}</td><td class="num">${money(j.contract)}</td><td class="num">${j.cost ? money(j.cost) : '<span class="note">none yet</span>'}</td><td class="num"><b style="color:${j.profit < 0 ? 'var(--bad)' : 'var(--teal)'}">${money(j.profit)}</b></td><td class="num hm">${j.cost ? pct(j.margin) : '—'}</td></tr>`).join('') || '<tr><td colspan="6" class="note">No approved jobs for this period.</td></tr>'}</tbody></table></div>`;
+  document.querySelectorAll('[data-yr]').forEach(b => b.onclick = () => { window.__jobYr = b.dataset.yr; jobs(); });
+  document.querySelectorAll('[data-go]').forEach(r => r.onclick = () => location.hash = r.dataset.go);
+}
+function jobView(id) {
+  const f = jobFin(id), e = f.e; if (!e.kind) { location.hash = 'jobs'; return; }
+  const c = S.recs[e.cust] || {}, wos = recs('wo').filter(w => w.estId === id), cos = approvedCOs(id);
+  const cats = Object.entries(f.byCat).sort((a, b) => b[1] - a[1]);
+  $('#app').innerHTML = `<div class="row"><a class="btn ghost" href="#jobs">← Job costs</a><span class="sp"></span><button class="btn" id="jPdf">Download report (PDF)</button></div>
+   <div class="row"><h1>${esc(custName(e.cust) || 'Job')}</h1><span class="pill">${esc(e.no)}</span></div>
+   <p class="note">${esc(e.title || '')}${e.addr || c.addr ? ' · ' + esc(e.addr || c.addr) : ''} · <a href="#${esc(id)}">Open estimate</a>${wos.map(w => ` · <a href="#${esc(w.id)}">${esc(w.no)}</a>`).join('')}${f.invs.map(i => ` · <a href="#${esc(i.id)}">${esc(i.no)}</a>`).join('')}</p>
+   <div class="kpis"><div class="kpi"><small>Contract</small><b>${money(f.contract)}</b><em>${cos.length ? `estimate ${money(calc(e).total)} + ${cos.length} change order${cos.length === 1 ? '' : 's'}` : 'estimate total'}</em></div>
+    <div class="kpi"><small>Expenses</small><b>${money(f.cost)}</b><em>${f.xs.length} entr${f.xs.length === 1 ? 'y' : 'ies'}</em></div>
+    <div class="kpi"><small>Gross profit</small><b style="color:${f.profit < 0 ? 'var(--bad)' : ''}">${money(f.profit)}</b><em>${pct(f.margin)} margin</em></div>
+    <div class="kpi"><small>Collected</small><b>${money(f.paid)}</b><em>${money(Math.max(0, f.contract - f.paid))} still owed</em></div></div>
+   <div class="ed"><div>
+    <div class="card"><div class="row"><h2>Expenses</h2><span class="sp"></span></div>
+     <form class="exp-add sec" id="xAdd"><div><label for="x_d">Date</label><input type="date" id="x_d" value="${today()}"></div><div><label for="x_v">Paid to</label><input id="x_v" placeholder="Home Depot, Oleg, TV Door & Trim…" list="x_vl"><datalist id="x_vl">${[...new Set(recs('exp').map(x => x.vendor).filter(Boolean))].map(v => `<option value="${esc(v)}">`).join('')}</datalist></div>
+      <div><label for="x_c">Category</label><select id="x_c">${EXP_CATS.map(k => `<option>${k}</option>`).join('')}</select></div><div><label for="x_a">Amount</label><input id="x_a" inputmode="decimal" placeholder="0.00"></div>
+      <div style="grid-column:1/-1"><label for="x_n">Note (optional)</label><input id="x_n" placeholder="What it was for"></div><div style="grid-column:1/-1"><button class="btn pri">+ Add expense</button></div></form>
+     <table class="list sec"><thead><tr><th>Date</th><th>Paid to</th><th class="hm">Category</th><th class="num">Amount</th><th></th></tr></thead><tbody>
+     ${f.xs.map(x => `<tr><td>${esc(fmtD(x.date))}</td><td><b>${esc(x.vendor || '—')}</b>${x.note ? `<div class="note">${esc(x.note)}</div>` : ''}<div class="note sm-only">${esc(x.cat)}</div></td><td class="hm">${esc(x.cat)}</td><td class="num">${money(x.amount)}</td><td class="x"><button class="btn ghost sm" data-xdel="${esc(x.id)}" aria-label="Delete expense">✕</button></td></tr>`).join('') || '<tr><td colspan="5" class="note">No expenses logged yet.</td></tr>'}
+     </tbody>${f.xs.length ? `<tfoot><tr><td colspan="3"><b>Total expenses</b></td><td class="num"><b>${money(f.cost)}</b></td><td></td></tr></tfoot>` : ''}</table></div>
+    ${jobTodosCard(id)}
+   </div><div class="rail"><div class="card"><h2>Profit &amp; loss</h2>
+    <div class="tl sec"><span>Estimate</span><span>${money(calc(e).total)}</span></div>${cos.map(co => `<div class="tl"><span>${esc(co.no)}</span><span>${money(calc(co).total)}</span></div>`).join('')}
+    <div class="tl b"><span>Contract total</span><span>${money(f.contract)}</span></div>
+    ${cats.map(([k, v]) => `<div class="tl"><span>− ${esc(k)}</span><span>${money(v)}</span></div>`).join('')}
+    <div class="tl b"><span>Gross profit</span><span style="color:${f.profit < 0 ? 'var(--bad)' : 'var(--teal)'}">${money(f.profit)}</span></div>
+    <div class="tl"><span>Margin</span><span>${pct(f.margin)}</span></div>
+    ${cats.length ? `<div class="bars sec">${cats.map(([k, v]) => `<div class="bar-r"><span>${esc(k)}</span><div class="bar"><i style="width:${Math.max(2, v / f.cost * 100)}%"></i></div><span class="num">${Math.round(v / f.cost * 100)}%</span></div>`).join('')}</div>` : ''}
+    <div class="tl b sec"><span>Collected so far</span><span>${money(f.paid)}</span></div></div></div></div>`;
+  $('#xAdd').onsubmit = ev => { ev.preventDefault(); const a = num($('#x_a').value); if (!a) { toast('Enter an amount'); return; }
+    put('x-' + uid(), {kind: 'exp', job: id, date: $('#x_d').value || today(), vendor: $('#x_v').value.trim(), cat: $('#x_c').value, amount: a, note: $('#x_n').value.trim(), created: new Date().toISOString()}); jobView(id); toast('Expense added'); };
+  document.querySelectorAll('[data-xdel]').forEach(b => b.onclick = () => ask('Delete this expense?', () => { put(b.dataset.xdel, null); jobView(id); }));
+  bindTodos(() => jobView(id));
+  $('#jPdf').onclick = () => jobPdf(id);
+}
+async function jobPdf(id) {
+  try { await loadLibs(); } catch (e) { toast('Could not load the PDF tools — check your connection.'); return; }
+  const f = jobFin(id), e = f.e, s = set(), {jsPDF} = window.jspdf, doc = new jsPDF({unit: 'pt', format: 'letter'}), M = 48;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text('JOB FINANCIAL REPORT', M, 60);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.text([s.company || '', `${custName(e.cust)} · ${e.no} · ${e.title || ''}`, e.addr || '', 'Printed ' + fmtD(today())].filter(Boolean), M, 80);
+  doc.autoTable({startY: 130, margin: {left: M, right: M}, head: [['Summary', '']], body: [['Contract (estimate + change orders)', money(f.contract)], ['Expenses', money(f.cost)], ['Gross profit', money(f.profit)], ['Margin', pct(f.margin)], ['Collected', money(f.paid)], ['Still owed', money(Math.max(0, f.contract - f.paid))]], columnStyles: {1: {halign: 'right'}}, headStyles: {fillColor: [31, 58, 95]}});
+  const cats = Object.entries(f.byCat); if (cats.length) doc.autoTable({startY: doc.lastAutoTable.finalY + 16, margin: {left: M, right: M}, head: [['Expenses by category', 'Amount', '% of costs']], body: cats.map(([k, v]) => [k, money(v), Math.round(v / f.cost * 100) + '%']), columnStyles: {1: {halign: 'right'}, 2: {halign: 'right'}}, headStyles: {fillColor: [18, 165, 148]}});
+  doc.autoTable({startY: doc.lastAutoTable.finalY + 16, margin: {left: M, right: M}, head: [['Date', 'Paid to', 'Category', 'Note', 'Amount']], body: f.xs.length ? f.xs.map(x => [fmtD(x.date), x.vendor || '', x.cat || '', x.note || '', money(x.amount)]) : [['', 'No expenses logged', '', '', '']], foot: f.xs.length ? [['', '', '', 'Total', money(f.cost)]] : undefined, columnStyles: {4: {halign: 'right'}}, headStyles: {fillColor: [242, 100, 48]}, footStyles: {fillColor: [238, 241, 245], textColor: 20, fontStyle: 'bold'}});
+  const name = `${e.no} ${custName(e.cust)} - Job report.pdf`.replace(/[\\/:*?"<>|]/g, '');
+  const blob = doc.output('blob'), url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/* =========================================================================
+   Wire into the app
+   ========================================================================= */
+views.calendar = () => { calendar(); calRefresh(); };
+views.todos = todos;
+views.jobs = jobs;
+
 boot();
 }
