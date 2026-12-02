@@ -479,20 +479,19 @@ function editor(h) {
   function drawRows() {
     const row = (it, i) => `<tr>
      <td class="d"><textarea class="desc" rows="1" data-i="${i}" data-k="desc" placeholder="${it.cat === 'Material' ? 'LVP flooring, 7in plank' : it.cat === 'Labor' ? 'Demo and install vanity' : 'Dump fee'}" aria-label="Description">${esc(it.desc)}</textarea>
-      <div ${it.notes ? '' : 'hidden'} id="dt${i}"><textarea data-i="${i}" data-k="notes" placeholder="Details, one per line (e.g. Remove old shower / Clean floors and walls)" aria-label="Details">${esc(it.notes || '')}</textarea></div>
-      <button type="button" class="linkbtn" data-det="${i}" ${it.notes ? 'hidden' : ''}>+ details</button></td>
+</td>
      <td><select data-i="${i}" data-k="cat" aria-label="Type">${['Labor','Other','Material'].map(c => `<option value="${c}" ${c === it.cat ? 'selected' : ''}>${c === 'Other' ? 'Other service' : c}</option>`).join('')}</select></td>
      <td><input data-i="${i}" data-k="qty" inputmode="decimal" value="${esc(it.qty)}" aria-label="Quantity" style="width:72px"></td>
      <td><input data-i="${i}" data-k="unit" value="${esc(it.unit)}" aria-label="Unit" style="width:64px"></td>
      <td><input data-i="${i}" data-k="rate" inputmode="decimal" value="${esc(it.rate)}" aria-label="Rate" style="width:96px"></td>
      <td class="num amt" id="a${i}">${money(num(it.qty) * num(it.rate))}</td>
-     <td class="x"><button class="btn ghost sm" data-rm="${i}" aria-label="Remove line">✕</button></td></tr>`;
+     <td class="x"><button class="btn ghost sm" data-rm="${i}" aria-label="Remove line">✕</button></td></tr>
+     <tr class="det-row"><td colspan="7"><textarea class="det" data-i="${i}" data-k="notes" placeholder="Description — one per line, e.g. Remove old shower / Clean floors and walls" aria-label="Description details">${esc(it.notes || '')}</textarea></td></tr>`;
     const idx = d.items.map((it, i) => [it, i]);
     $('#rowsS').innerHTML = idx.filter(([it]) => it.cat !== 'Material').map(([it, i]) => row(it, i)).join('') || '<tr><td colspan="7" class="note" style="padding:12px 4px">No labor yet — tap + Labor.</td></tr>';
     $('#rowsM').innerHTML = idx.filter(([it]) => it.cat === 'Material').map(([it, i]) => row(it, i)).join('') || '<tr><td colspan="7" class="note" style="padding:12px 4px">No materials yet — tap + Material.</td></tr>';
     document.querySelectorAll('#rowsS [data-i], #rowsM [data-i]').forEach(x => { const ev = x.tagName === 'SELECT' ? 'onchange' : 'oninput'; x[ev] = () => { const it = d.items[x.dataset.i]; it[x.dataset.k] = x.value; if (x.dataset.k === 'cat') { drawRows(); ch(); return; } const a = $('#a' + x.dataset.i); if (a) a.textContent = money(num(it.qty) * num(it.rate)); ch(); }; });
     document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { d.items.splice(+b.dataset.rm, 1); drawRows(); ch(); });
-    document.querySelectorAll('[data-det]').forEach(b => b.onclick = () => { $('#dt' + b.dataset.det).hidden = false; b.hidden = true; const t = $('#dt' + b.dataset.det + ' textarea'); fitAll(); t.focus(); });
     fitAll();
   }
   function drawTot() { const c = calc(d);

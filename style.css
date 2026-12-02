@@ -121,3 +121,12 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--soft)}
 .items textarea.desc{min-height:44px;margin-top:0;padding:9px 10px;font-weight:600}
 .items td.d div textarea{min-height:96px;margin-top:6px;padding:9px 10px;font-weight:400}
 #app textarea{overflow:hidden}
+
+/* Markate-style: wide description box under each item */
+.items tr.det-row td{padding:0 4px 14px;border-bottom:1px solid var(--line)}
+.items tr:has(+ tr.det-row) td{border-bottom:0}
+.items textarea.det{min-height:84px;margin:0;padding:10px 12px;font-weight:400;font-size:15px}
+.items textarea.desc{font-weight:600}
+@media (max-width:760px){.items tr.det-row{display:block;padding:0 0 12px}.items tr.det-row td{display:block;padding:0}}
+.items textarea{box-sizing:border-box;max-width:100%}
+.items td.d{min-width:0}.items select{min-width:96px}.items td input[data-k="rate"]{width:86px!important}
