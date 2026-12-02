@@ -231,3 +231,18 @@ tr.click td:first-child b{color:light-dark(#1F3A5F,#9cc4f5)}
 .bar{height:8px;background:var(--soft);border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),var(--gold));border-radius:99px}
 .sm-only{display:none}@media(max-width:600px){.sm-only{display:block}}
 nav{scrollbar-width:none}nav::-webkit-scrollbar{display:none}
+
+/* To-do: job list on the left, that job's tasks on the right */
+.td-wrap{display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px;align-items:start;margin-top:12px}
+.td-side{padding:6px;position:sticky;top:12px;max-height:calc(100vh - 140px);overflow:auto}
+.td-job{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:10px;padding:10px 12px;cursor:pointer;color:inherit;border-left:4px solid transparent}
+.td-job:hover{background:var(--soft)}
+.td-job.on{background:color-mix(in srgb,var(--violet) 12%,var(--pad));border-left-color:var(--violet)}
+.td-job.gen.on{background:color-mix(in srgb,var(--gold) 16%,var(--pad));border-left-color:var(--gold)}
+.td-n{display:flex;flex-direction:column;min-width:0;flex:1}.td-n .note{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.td-c{flex:none;min-width:24px;height:24px;padding:0 7px;border-radius:99px;background:var(--violet);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center}
+.td-c.late{background:#E5484D}
+.td-main{min-height:300px}.td-empty{display:grid;place-items:center;text-align:center;min-height:260px}
+.td-back{display:none}
+@media(max-width:760px){.td-wrap{grid-template-columns:minmax(0,1fr)}.td-side{position:static;max-height:none}
+ .td-wrap .td-main{display:none}.td-wrap.picked .td-side{display:none}.td-wrap.picked .td-main{display:block}.td-back{display:inline-flex}}

@@ -672,25 +672,29 @@ function perfCard() {
 const todosFor = job => recs('todo').filter(t => (t.job || '') === job).sort((a, b) => (a.done - b.done) || (a.due || '9').localeCompare(b.due || '9') || (a.created || '').localeCompare(b.created || ''));
 function jobLabel(id) { const r = S.recs[id]; if (!r) return 'Job'; return `${custName(r.cust) || 'Customer'} — ${r.title || r.no}`; }
 function todos() {
-  const show = window.__todoShow || 'open';
-  const jobs = recs('est').filter(e => e.status === 'Approved').map(e => ({id: e.id, e}))
-    .map(j => ({...j, items: todosFor(j.id), inv: j.e.invoiceId && S.recs[j.e.invoiceId], wo: j.e.woId && S.recs[j.e.woId]}))
-    .filter(j => j.items.length || !(j.wo && ['Completed','Closed'].includes(j.wo.status)) || show === 'all')
+  const show = window.__todoShow || 'open', sel = window.__todoJob;
+  const jobs = recs('est').filter(e => e.status === 'Approved').map(e => ({id: e.id, e, items: todosFor(e.id), wo: e.woId && S.recs[e.woId]}))
+    .filter(j => j.items.some(t => !t.done) || !(j.wo && ['Completed','Closed'].includes(j.wo.status)) || show === 'all' || j.id === sel)
     .sort((a, b) => (b.items.filter(t => !t.done).length - a.items.filter(t => !t.done).length) || (b.e.approved || b.e.date || '').localeCompare(a.e.approved || a.e.date || ''));
-  const openCount = recs('todo').filter(t => !t.done).length, overdue = recs('todo').filter(t => !t.done && t.due && t.due < today()).length;
-  const group = (id, title, sub) => { const it = todosFor(id).filter(t => show === 'all' || !t.done || t.doneAt === today());
-    return `<div class="card sec todo-g" data-job="${esc(id)}"><div class="row"><div><h3>${title}</h3>${sub ? `<div class="note">${sub}</div>` : ''}</div><span class="sp"></span>${it.length ? `<span class="pill">${it.filter(t => !t.done).length} open</span>` : ''}</div>
-      <div class="todo-l">${it.map(t => `<div class="todo ${t.done ? 'done' : ''} ${!t.done && t.due && t.due < today() ? 'late' : ''}">
+  const side = [{id: '', name: 'General', sub: 'Not tied to a job', items: todosFor('')}, ...jobs.map(j => ({id: j.id, name: custName(j.e.cust) || j.e.no, sub: `${j.e.no} · ${j.e.title || ''}`, items: j.items}))];
+  const cur = sel === undefined ? null : side.find(x => x.id === sel) || null;
+  const openCount = recs('todo').filter(t => !t.done).length;
+  const row = x => { const o = x.items.filter(t => !t.done).length, late = x.items.some(t => !t.done && t.due && t.due < today());
+    return `<button class="td-job ${cur && cur.id === x.id ? 'on' : ''} ${x.id ? '' : 'gen'}" data-pick="${esc(x.id)}"><span class="td-n"><b>${esc(x.name)}</b><span class="note">${esc(x.sub)}</span></span>${o ? `<span class="td-c ${late ? 'late' : ''}">${o}</span>` : ''}</button>`; };
+  let main = '<div class="td-empty"><h2>Pick a job</h2><p class="note">Choose a job on the left to see and add its to-dos.</p></div>';
+  if (cur) { const it = todosFor(cur.id).filter(t => show === 'all' || !t.done || t.doneAt === today()); const e = cur.id && S.recs[cur.id];
+    main = `<div class="row"><button class="btn ghost sm td-back" data-pick="__back">← All jobs</button></div>
+      <div class="row"><div><h2>${esc(cur.name)}</h2><div class="note">${esc(cur.sub)}${e ? ` · <a href="#j-${esc(cur.id)}">Job costs</a> · <a href="#${esc(cur.id)}">Estimate</a>` : ''}</div></div><span class="sp"></span>
+        <div class="chips">${[['open','Open'],['all','Show done']].map(([k, l]) => `<button class="chip ${show === k ? 'on' : ''}" data-show="${k}">${l}</button>`).join('')}</div></div>
+      <form class="row todo-add sec" data-add="${esc(cur.id)}"><input placeholder="Add a task…" aria-label="New task"><input type="date" aria-label="Due date" style="max-width:170px"><button class="btn sm pri">Add</button></form>
+      <div class="todo-l sec">${it.map(t => `<div class="todo ${t.done ? 'done' : ''} ${!t.done && t.due && t.due < today() ? 'late' : ''}">
         <input type="checkbox" data-td="${esc(t.id)}" ${t.done ? 'checked' : ''} aria-label="Done">
         <textarea rows="1" data-tx="${esc(t.id)}" aria-label="Task">${esc(t.text)}</textarea>
         <input type="date" data-tdue="${esc(t.id)}" value="${esc(t.due || '')}" aria-label="Due date">
-        <button class="btn ghost sm" data-tdel="${esc(t.id)}" aria-label="Delete task">✕</button></div>`).join('')}</div>
-      <form class="row todo-add" data-add="${esc(id)}"><input placeholder="Add a task…" aria-label="New task"><input type="date" aria-label="Due date" style="max-width:170px"><button class="btn sm pri">Add</button></form></div>`; };
-  $('#app').innerHTML = `<div class="row"><h1>To-do</h1><span class="sp"></span><div class="chips">${[['open','Open'],['all','Show done']].map(([k, l]) => `<button class="chip ${show === k ? 'on' : ''}" data-show="${k}">${l}</button>`).join('')}</div></div>
-    <p class="note">${openCount} open task${openCount === 1 ? '' : 's'}${overdue ? ` · <b style="color:var(--bad)">${overdue} overdue</b>` : ''}. Tasks with a due date also show on your calendar.</p>
-    ${group('', 'General', 'Anything not tied to one job')}
-    ${jobs.map(j => group(j.id, esc(jobLabel(j.id)), `${esc(j.e.no)}${j.inv ? ' · ' + esc(j.inv.no) + ' ' + esc(invStatus({...j.inv})) : ' · approved'}${j.wo ? ' · ' + esc(j.wo.no) + ' ' + esc(j.wo.status) : ''}`)).join('')}
-    ${jobs.length ? '' : '<p class="note sec">Approved jobs will appear here so you can add tasks to each one.</p>'}`;
+        <button class="btn ghost sm" data-tdel="${esc(t.id)}" aria-label="Delete task">✕</button></div>`).join('') || '<p class="note">No open tasks. Add one above.</p>'}</div>`; }
+  $('#app').innerHTML = `<div class="row"><h1>To-do</h1><span class="sp"></span><span class="note">${openCount} open task${openCount === 1 ? '' : 's'}</span></div>
+    <div class="td-wrap ${cur ? 'picked' : ''}"><div class="card td-side">${side.map(row).join('')}</div><div class="card td-main">${main}</div></div>`;
+  document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { window.__todoJob = b.dataset.pick === '__back' ? undefined : b.dataset.pick; todos(); if (window.__todoJob !== undefined) { const f = document.querySelector('.td-main form input'); if (f && innerWidth > 760) f.focus(); scrollTo(0, 0); } });
   bindTodos(todos);
 }
 function bindTodos(redraw) {
