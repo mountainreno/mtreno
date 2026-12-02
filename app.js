@@ -226,7 +226,7 @@ function shrinkImage(file, max = 1600) {
       c.toBlob(b => b ? ok(b) : no(new Error('Could not read that photo')), 'image/jpeg', 0.82); };
     img.onerror = () => { URL.revokeObjectURL(url); no(new Error('That file isn’t a photo this device can read')); }; img.src = url; });
 }
-const photoGrid = (ph, edit) => (ph || []).map((p, i) => `<figure class="ph ${edit && !p.cust ? 'priv' : ''}"><a href="${esc(p.url)}" target="_blank" rel="noopener" data-lb="${i}"><img src="${esc(p.url)}" alt="${esc(p.cap || 'Job photo')}" loading="lazy"></a>
+const photoGrid = (ph, edit) => (ph || []).map((p, i) => `<figure class="ph "><a href="${esc(p.url)}" target="_blank" rel="noopener" data-lb="${i}"><img src="${esc(p.url)}" alt="${esc(p.cap || 'Job photo')}" loading="lazy"></a>
   ${edit ? `<textarea rows="1" data-pcap="${i}" placeholder="Caption — what needs work here?" aria-label="Photo caption">${esc(p.cap || '')}</textarea>
   <div class="row ph-act"><label class="ph-show"><input type="checkbox" data-pcust="${i}" ${p.cust ? 'checked' : ''}> Show customer</label><span class="sp"></span><button class="btn ghost sm" data-pdel="${i}" aria-label="Remove photo">Remove</button></div>`
   : p.cap ? `<figcaption>${esc(p.cap)}</figcaption>` : ''}</figure>`).join('');
@@ -243,7 +243,7 @@ function photoEditor(d, id, ch) {
     for (const f of files) { n++; if (lbl) lbl.textContent = `Uploading ${n} of ${files.length}…`;
       try { const blob = await shrinkImage(f); const path = `${me.id}/${id}/${uid()}.jpg`;
         const {error} = await sb.storage.from('photos').upload(path, blob, {contentType: 'image/jpeg', upsert: false}); if (error) throw error;
-        const url = sb.storage.from('photos').getPublicUrl(path).data.publicUrl; d.photos.push({path, url, cap: '', cust: true, added: new Date().toISOString()}); draw(); ch(); }
+        const url = sb.storage.from('photos').getPublicUrl(path).data.publicUrl; d.photos.push({path, url, cap: '', cust: false, added: new Date().toISOString()}); draw(); ch(); }
       catch (e) { toast('Photo not added: ' + (e.message || e)); } }
     if (lbl) lbl.textContent = '+ Add photos'; flush(); toast(files.length === 1 ? 'Photo added' : files.length + ' photos added'); };
 }
@@ -466,7 +466,7 @@ function editor(h) {
     <table class="items sec"><thead><tr><th>Description</th><th>Type</th><th>Qty</th><th>Unit</th><th>Your cost</th><th class="num">Amount</th><th></th></tr></thead><tbody id="rowsM"></tbody></table>
     <div class="sub-row"><span>Materials subtotal</span><span id="subM"></span></div><p class="note" id="mkNote" style="text-align:right"></p></div>
    <div class="card sec photos-card"><div class="row"><h2>Photos</h2><span class="sp"></span><label class="btn sm pri" for="ph_in">+ Add photos</label><input type="file" id="ph_in" accept="image/*" multiple hidden></div>
-    <p class="note">Show the customer what needs work. Photos marked <b>Show customer</b> appear on the estimate they receive and on the PDF.</p><div id="phGrid" class="ph-grid"></div></div>
+    <p class="note">Photos are <b>just for you</b> (and your crew on the work order). Customers never see them unless you tick <b>Show customer</b> on a photo.</p><div id="phGrid" class="ph-grid"></div></div>
    <div class="card sec">${!inv && !co ? `<div class="sec" style="margin-top:0"><label for="f_plan">Terms &amp; payment schedule</label><select id="f_plan">${[...Object.entries(PLANS()).map(([k, p]) => [k, p.label]), ['custom', 'Custom — my own terms']].map(([k, l]) => `<option value="${esc(k)}" ${(d.payPlan || 'custom') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
     ${MRR.schedule(d).length ? `<div class="note" style="margin-top:6px">${MRR.schedule(d).map(([l, p, a]) => `${esc(l)}: <b>${p}%</b> (${money(a)})`).join(' · ')}</div>` : ''}</div>` : ''}<div class="grid2"><div><label for="f_terms">Terms (printed)</label><textarea id="f_terms" data-f="terms">${esc(d.terms)}</textarea></div><div><label for="f_notes">Notes to customer (printed)</label><textarea id="f_notes" data-f="notes">${esc(d.notes)}</textarea></div></div></div>
    ${!inv && !co && (d.status === 'Approved' || myCOs.length) ? `<div class="card sec"><div class="row"><h2>Change orders</h2><span class="sp"></span>${d.status === 'Approved' ? '<button class="btn sm dark" id="newCO">+ Change order</button>' : ''}</div>
