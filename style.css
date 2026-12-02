@@ -293,3 +293,10 @@ nav a:hover{color:#1F3A5F;background:#f1f5fb}
 nav a.on{background:transparent;color:var(--acc);box-shadow:none;border-bottom-color:var(--acc)}
 .cal-h div{background:#f3f6fa}
 @media(max-width:600px){#hdLogo{height:38px}.brand .mt{font-size:19px}}
+
+/* Clickable dashboard tiles */
+.go{cursor:pointer;transition:transform .12s,box-shadow .15s}
+.kpi.go:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgb(20 32 46/.12)}
+.kpi.go::after{transition:opacity .15s}.kpi.go:hover::after{opacity:.18}
+.kpi.go em::after{content:"  View →";color:var(--k,var(--acc));font-weight:600}
+.perf-kpi .go{border-radius:10px;padding:6px 8px;margin:-6px -8px}.perf-kpi .go:hover{background:var(--soft)}

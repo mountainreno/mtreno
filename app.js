@@ -119,24 +119,24 @@ function home() {
   $('#app').innerHTML = `<div class="row"><h1>Dashboard</h1><span class="sp"></span><button class="btn pri" id="newE">+ New estimate</button></div>
   ${fresh.length ? `<div class="banner" style="border-color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,var(--pad))">${fresh.map(e => `<div><a href="#${esc(e.id)}"><b>${esc(e.no)}</b></a> was <b>${esc(e.status.toLowerCase())}</b> online by ${esc(e.signedBy || custName(e.cust) || 'the customer')} · ${esc(fmtD(e.respondedAt))}</div>`).join('')}</div>` : ''}
   <div class="kpis">
-   <div class="kpi"><small>Open estimates</small><b>${money(sum(open))}</b><em>${open.length} draft or sent</em></div>
-   <div class="kpi"><small>Approved, not invoiced</small><b>${money(sum(appr))}</b><em>${appr.length} ready to bill</em></div>
-   <div class="kpi"><small>Unpaid invoices</small><b>${money(unpaid.reduce((s, r) => s + calc(r).bal, 0))}</b><em>${unpaid.length} open · ${unpaid.filter(i => invStatus(i) === 'Overdue').length} overdue</em></div>
-   <div class="kpi"><small>Collected this month</small><b>${money(coll)}</b><em>Win rate ${won + dec ? Math.round(won / (won + dec) * 100) + '%' : '—'}</em></div>
+   <div class="kpi go" data-goto="estimates:Open"><small>Open estimates</small><b>${money(sum(open))}</b><em>${open.length} draft or sent</em></div>
+   <div class="kpi go" data-goto="estimates:Approved"><small>Approved, not invoiced</small><b>${money(sum(appr))}</b><em>${appr.length} ready to bill</em></div>
+   <div class="kpi go" data-goto="invoices:Unpaid"><small>Unpaid invoices</small><b>${money(unpaid.reduce((s, r) => s + calc(r).bal, 0))}</b><em>${unpaid.length} open · ${unpaid.filter(i => invStatus(i) === 'Overdue').length} overdue</em></div>
+   <div class="kpi go" data-goto="invoices:Paid this month"><small>Collected this month</small><b>${money(coll)}</b><em>Win rate ${won + dec ? Math.round(won / (won + dec) * 100) + '%' : '—'}</em></div>
   </div>
   ${typeof perfCard === 'function' ? perfCard() : ''}
   ${jobsCard()}
   <div class="card"><div class="row"><h2>Recent estimates</h2><span class="sp"></span><a href="#estimates">See all</a></div>${estTable(es.sort((a, b) => (b.updated || '').localeCompare(a.updated || '')).slice(0, 6))}</div>
   ${unpaid.length ? `<div class="card sec"><h2>Waiting on payment</h2>${invTable(unpaid)}</div>` : ''}
   ${srcCard()}`;
-  $('#newE').onclick = () => newEstimate(); bindRows();
+  $('#newE').onclick = () => newEstimate(); bindRows(); bindGoto();
 }
 function srcCard() {
   const cs = recs('cust'); if (!cs.length) return '';
   const by = {}; cs.forEach(c => { const k = c.source || 'Not recorded'; by[k] = by[k] || {n: 0, won: 0}; by[k].n++; });
   recs('est').filter(e => e.status === 'Approved').forEach(e => { const k = (S.recs[e.cust] || {}).source || 'Not recorded'; by[k] = by[k] || {n: 0, won: 0}; by[k].won += revisedTotal(e.id); });
   const rows = Object.entries(by).sort((a, b) => b[1].won - a[1].won || b[1].n - a[1].n); const max = Math.max(1, ...rows.map(r => r[1].won));
-  return `<div class="card sec"><h2>Where your work comes from</h2><p class="note">Approved work by how the customer found you. Set the source on each customer.</p><table class="sec"><tbody>${rows.map(([k, v]) => `<tr><td style="width:34%">${esc(k)}<div class="note">${v.n} customer${v.n === 1 ? '' : 's'}</div></td><td><div style="height:10px;border-radius:5px;background:var(--navy2);width:${Math.max(2, v.won / max * 100)}%"></div></td><td class="num" style="width:22%">${money(v.won)}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="card sec"><h2>Where your work comes from</h2><p class="note">Approved work by how the customer found you. Set the source on each customer.</p><table class="sec"><tbody>${rows.map(([k, v]) => `<tr class="click go" data-goto="customers:${esc(k)}"><td style="width:34%">${esc(k)}<div class="note">${v.n} customer${v.n === 1 ? '' : 's'}</div></td><td><div style="height:10px;border-radius:5px;background:var(--navy2);width:${Math.max(2, v.won / max * 100)}%"></div></td><td class="num" style="width:22%">${money(v.won)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 const billed = e => !!(e.invoiceId || e.billedInMarkate);
 const estStatus = e => billed(e) ? 'Invoiced' : e.status;
@@ -171,21 +171,33 @@ function invTable(a) { if (!a.length) return `<div class="empty">No invoices yet
   return `<table class="list"><thead><tr><th>Invoice</th><th>Customer</th><th class="hm">Due</th><th>Status</th><th class="num">Balance</th></tr></thead><tbody>${a.map(i => { const s = invStatus(i); return `<tr class="click" data-go="#${esc(i.id)}"><td><b>${esc(i.no)}</b><div class="note">${esc(i.title || '')}</div></td><td>${esc(custName(i.cust) || '—')}</td><td class="hm">${esc(fmtD(i.due))}</td><td><span class="pill p-${s}">${s}</span></td><td class="num">${money(calc(i).bal)}</td></tr>`; }).join('')}</tbody></table>`; }
 function bindRows() { document.querySelectorAll('[data-go]').forEach(r => r.onclick = () => location.hash = r.dataset.go); }
 function estimates() {
-  const st = ['All','Draft','Sent','Approved','Declined','Invoiced'];
+  const st = ['All','Open','Draft','Sent','Approved','Declined','Invoiced'];
   let a = recs('est').sort((x, y) => (y.no || '').localeCompare(x.no || ''));
-  if (filt === 'Invoiced') a = a.filter(billed); else if (filt !== 'All') a = a.filter(e => e.status === filt && !billed(e));
+  if (filt === 'Invoiced') a = a.filter(billed); else if (filt === 'Open') a = a.filter(e => ['Draft','Sent'].includes(e.status)); else if (filt !== 'All') a = a.filter(e => e.status === filt && !billed(e));
   if (q) a = a.filter(e => (e.no + ' ' + e.title + ' ' + custName(e.cust) + ' ' + e.addr).toLowerCase().includes(q.toLowerCase()));
   $('#app').innerHTML = `<div class="row"><h1>Estimates</h1><span class="sp"></span><button class="btn pri" id="newE">+ New estimate</button></div>
-  <div class="row sec"><div class="chips">${st.map(s => `<button class="chip ${s === filt ? 'on' : ''}" data-f="${s}">${s}</button>`).join('')}</div><span class="sp"></span><input id="q" placeholder="Search customer, job, number" value="${esc(q)}" style="max-width:300px"></div>
+  <div class="row sec"><div class="chips">${st.map(s => `<button class="chip ${s === filt ? 'on' : ''}" data-f="${s}">${s === 'Approved' ? 'Approved · not invoiced' : s === 'Open' ? 'Open (draft or sent)' : s}</button>`).join('')}</div><span class="sp"></span><input id="q" placeholder="Search customer, job, number" value="${esc(q)}" style="max-width:300px"></div>
   <div class="card sec">${estTable(a)}</div>`;
   $('#newE').onclick = () => newEstimate(); bindRows();
   document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filt = b.dataset.f; estimates(); });
   const qi = $('#q'); qi.oninput = () => { q = qi.value; clearTimeout(qi.t); qi.t = setTimeout(() => { estimates(); const n = $('#q'); n.focus(); n.setSelectionRange(q.length, q.length); }, 250); };
 }
+let ifilt = 'All';
 function invoices() {
-  const a = recs('inv').sort((x, y) => (y.no || '').localeCompare(x.no || ''));
-  $('#app').innerHTML = `<div class="row"><h1>Invoices</h1></div><p class="note">Invoices are made from approved estimates. Open an approved estimate and tap “Convert to invoice”.</p><div class="card sec">${invTable(a)}</div>`; bindRows();
+  const m = today().slice(0, 7), all = recs('inv').sort((x, y) => (y.no || '').localeCompare(x.no || ''));
+  const F = {All: () => true, Unpaid: i => invStatus(i) !== 'Paid', Overdue: i => invStatus(i) === 'Overdue', Paid: i => invStatus(i) === 'Paid', 'Paid this month': i => (i.payments || []).some(p => (p.date || '').startsWith(m))};
+  const a = all.filter(F[ifilt] || F.All);
+  const tot = ifilt === 'Paid this month' ? a.reduce((s, i) => s + (i.payments || []).filter(p => (p.date || '').startsWith(m)).reduce((x, p) => x + num(p.amount), 0), 0) : ifilt === 'Unpaid' || ifilt === 'Overdue' ? a.reduce((s, i) => s + calc(i).bal, 0) : a.reduce((s, i) => s + calc(i).total, 0);
+  $('#app').innerHTML = `<div class="row"><h1>Invoices</h1></div><p class="note">Invoices are made from approved estimates. Open an approved estimate and tap “Convert to invoice”.</p>
+   <div class="row sec"><div class="chips">${Object.keys(F).map(k => `<button class="chip ${k === ifilt ? 'on' : ''}" data-if="${k}">${k} <span style="opacity:.7">${all.filter(F[k]).length}</span></button>`).join('')}</div><span class="sp"></span><b>${ifilt === 'Unpaid' || ifilt === 'Overdue' ? 'Balance due' : ifilt === 'Paid this month' ? 'Collected' : 'Total'}: ${money(tot)}</b></div>
+   <div class="card sec">${invTable(a)}</div>`; bindRows();
+  document.querySelectorAll('[data-if]').forEach(b => b.onclick = () => { ifilt = b.dataset.if; invoices(); });
 }
+/* Dashboard shortcuts: data-goto="estimates:Open" etc. */
+function bindGoto() { document.querySelectorAll('[data-goto]').forEach(el => { el.setAttribute('role', 'link'); el.tabIndex = 0;
+  const go = () => { const [v, f] = el.dataset.goto.split(':'); if (v === 'estimates') { filt = f || 'All'; q = ''; } if (v === 'invoices') ifilt = f || 'All'; if (v === 'workorders') wf = f || 'Active'; if (v === 'jobs') window.__jobYr = f || window.__jobYr; if (v === 'customers') cq = f === 'Not recorded' ? '' : (f || '');
+    if (location.hash.slice(1) === v) route(); else location.hash = v; };
+  el.onclick = go; el.onkeydown = e => { if (e.key === 'Enter') go(); }; }); }
 let cq = '';
 function customers() {
   const a = recs('cust').sort((x, y) => (x.name || '').localeCompare(y.name || '')).filter(c => !cq || [c.name, c.phone, c.email, c.addr, c.source].join(' ').toLowerCase().includes(cq.toLowerCase()));
@@ -313,7 +325,7 @@ function jobsCard() {
   if (!act.length && !unsched) return '';
   return `<div class="card sec" style="margin-bottom:18px"><div class="row"><h2>Upcoming jobs</h2><span class="sp"></span><a href="#workorders">All work orders</a></div>
    ${act.length ? `<table class="list sec"><tbody>${act.slice(0, 6).map(w => `<tr class="click" data-go="#${esc(w.id)}"><td><b>${esc(woWhen(w))}</b><div class="note">${esc(w.no)} · ${esc(w.title || '')}</div></td><td>${esc(custName(w.cust))}<div class="note">${esc(w.addr || '')}</div></td><td class="num"><span class="pill p-${esc(w.status)}">${esc(w.status)}</span></td></tr>`).join('')}</tbody></table>` : ''}
-   ${unsched ? `<p class="note sec">${unsched} new work order${unsched > 1 ? 's' : ''} waiting to be scheduled.</p>` : ''}</div>`;
+   ${unsched ? `<p class="note sec"><a href="#calendar" data-goto="calendar">${unsched} new work order${unsched > 1 ? 's' : ''} waiting to be scheduled →</a></p>` : ''}</div>`;
 }
 function newWorkOrder(estId) {
   const e = S.recs[estId]; if (!e) return; const id = 'w-' + uid();
@@ -715,9 +727,9 @@ function perfCard() {
   const best = d.reduce((a, x) => x.won > a.won ? x : a, d[0]);
   return `<div class="card sec perf"><div class="row"><h2>Business performance</h2><span class="sp"></span>
     <span class="lg"><i class="pb1"></i>Approved work</span><span class="lg"><i class="pb2"></i>Collected</span></div>
-    <div class="grid3 sec perf-kpi"><div><small>Approved in ${yr}</small><b>${money(ytd.won)}</b><em>${ytd.jobs} jobs</em></div>
-      <div><small>Collected in ${yr}</small><b>${money(ytd.got)}</b><em>payments recorded</em></div>
-      <div><small>Average job</small><b>${money(ytd.jobs ? ytd.won / ytd.jobs : 0)}</b><em>${best.won ? 'Best month: ' + monLabel(best.k) : 'last 12 months'}</em></div></div>
+    <div class="grid3 sec perf-kpi"><div class="go" data-goto="jobs:${yr}"><small>Approved in ${yr}</small><b>${money(ytd.won)}</b><em>${ytd.jobs} jobs</em></div>
+      <div class="go" data-goto="invoices:Paid"><small>Collected in ${yr}</small><b>${money(ytd.got)}</b><em>payments recorded</em></div>
+      <div class="go" data-goto="jobs:${yr}"><small>Average job</small><b>${money(ytd.jobs ? ytd.won / ytd.jobs : 0)}</b><em>${best.won ? 'Best month: ' + monLabel(best.k) : 'last 12 months'}</em></div></div>
     <svg viewBox="0 0 ${W} ${H}" class="perf-svg" role="img" aria-label="Approved work and money collected by month, last 12 months">${grid}${bars}</svg>
     <p class="note">Last 12 months. Approved work counts estimates and change orders by the date the customer approved; collected counts payments recorded on invoices.</p></div>`;
 }
