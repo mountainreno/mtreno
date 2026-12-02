@@ -138,6 +138,8 @@ function srcCard() {
   const rows = Object.entries(by).sort((a, b) => b[1].won - a[1].won || b[1].n - a[1].n); const max = Math.max(1, ...rows.map(r => r[1].won));
   return `<div class="card sec"><h2>Where your work comes from</h2><p class="note">Completed work by how the customer found you. Set the source on each customer.</p><table class="sec"><tbody>${rows.map(([k, v]) => `<tr class="click go" data-goto="customers:${esc(k)}"><td style="width:34%">${esc(k)}<div class="note">${v.n} customer${v.n === 1 ? '' : 's'}</div></td><td><div style="height:10px;border-radius:5px;background:var(--navy2);width:${Math.max(2, v.won / max * 100)}%"></div></td><td class="num" style="width:22%">${money(v.won)}</td></tr>`).join('')}</tbody></table></div>`;
 }
+/* A–Z by customer name, then by number */
+const byCust = (x, y) => (custName(x.cust) || '\uffff').localeCompare(custName(y.cust) || '\uffff', 'en', {sensitivity: 'base'}) || String(x.no || '').localeCompare(String(y.no || ''), 'en', {numeric: true});
 const billed = e => !!(e.invoiceId || e.billedInMarkate);
 const estStatus = e => billed(e) ? 'Invoiced' : e.status;
 const cosFor = estId => recs('co').filter(c => c.estId === estId).sort((a, b) => (a.no || '').localeCompare(b.no || ''));
@@ -184,7 +186,7 @@ function estimates() {
 }
 let ifilt = 'All';
 function invoices() {
-  const m = today().slice(0, 7), all = recs('inv').sort((x, y) => (y.no || '').localeCompare(x.no || ''));
+  const m = today().slice(0, 7), all = recs('inv').sort(byCust);
   const F = {All: () => true, Unpaid: i => invStatus(i) !== 'Paid', Overdue: i => invStatus(i) === 'Overdue', Paid: i => invStatus(i) === 'Paid', 'Paid this month': i => (i.payments || []).some(p => (p.date || '').startsWith(m))};
   const a = all.filter(F[ifilt] || F.All);
   const tot = ifilt === 'Paid this month' ? a.reduce((s, i) => s + (i.payments || []).filter(p => (p.date || '').startsWith(m)).reduce((x, p) => x + num(p.amount), 0), 0) : ifilt === 'Unpaid' || ifilt === 'Overdue' ? a.reduce((s, i) => s + calc(i).bal, 0) : a.reduce((s, i) => s + calc(i).total, 0);
@@ -341,7 +343,7 @@ function workorders() {
   const tabs = ['Active'].concat(WO_ST);
   let a = wf === 'Active' ? all.filter(w => w.status !== 'Closed') : wf === 'All' ? all : all.filter(w => w.status === wf);
   if (q) a = a.filter(w => [w.no, w.title, custName(w.cust), w.addr, w.crew].join(' ').toLowerCase().includes(q));
-  a = a.sort((x, y) => WO_ST.indexOf(x.status) - WO_ST.indexOf(y.status) || (x.sched || '9').localeCompare(y.sched || '9') || (y.no || '').localeCompare(x.no || ''));
+  a = a.sort(byCust);
   const cols = WO_ST.slice(0, 4);
   const prog = w => { const t = w.tasks || [], d = t.filter(x => x.done).length; return t.length ? `<div class="wo-prog"><div class="bar"><i style="width:${Math.round(d / t.length * 100)}%"></i></div><span>${d}/${t.length}</span></div>` : '<span class="note">—</span>'; };
   const table = `<div class="card sec wo-table"><table class="list"><thead><tr><th>Work order</th><th>Customer</th><th class="hm">Address</th><th>Scheduled</th><th class="hm">Crew</th><th class="hm">Tasks</th><th>Status</th></tr></thead><tbody>
