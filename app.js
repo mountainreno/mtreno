@@ -816,7 +816,7 @@ function calendar() {
   const listDays = Object.keys(items).filter(d => d.startsWith(ym)).sort();
   const unsched = recs('wo').filter(w => !w.sched && ['New','Scheduled'].includes(w.status));
   $('#app').innerHTML = `<div class="row"><h1>Calendar</h1><span class="sp"></span>
-    ${cid ? (conn ? `<span class="pill p-Approved">Google Calendar connected</span><button class="btn sm" id="gSyncAll">Sync jobs</button>` : `<button class="btn pri" id="gConn">Connect Google Calendar</button>`) : `<button class="btn" id="gSetup">Set up Google Calendar</button>`}
+    ${cid ? (conn ? `<span class="pill p-Approved">Google Calendar connected</span><button class="btn sm" id="gSyncAll">Sync jobs</button>` : `<button class="btn pri" id="gConn">Connect Google Calendar</button>`) + `<button class="btn ghost sm" id="gSetup">Change Client ID</button>` : `<button class="btn" id="gSetup">Set up Google Calendar</button>`}
     <button class="btn pri" id="calNew">+ Event</button></div>
     ${gErr ? `<div class="banner">${esc(gErr)}</div>` : ''}
     <div class="row sec cal-nav"><button class="btn sm" data-m="-1" aria-label="Previous month">‹</button><h2 style="min-width:190px;text-align:center">${first.toLocaleDateString('en-US', {month: 'long', year: 'numeric'})}</h2><button class="btn sm" data-m="1" aria-label="Next month">›</button><button class="btn sm ghost" data-m="0">Today</button><span class="sp"></span>
@@ -862,7 +862,8 @@ function gSetupModal() {
     <p>Paste the <b>OAuth Client ID</b> from your Google Cloud project (it ends in <code>.apps.googleusercontent.com</code>). Claude can walk you through creating it.</p>
     <label for="g_cid">Client ID</label><input id="g_cid" value="${esc(gCid())}" placeholder="1234567890-abc123.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
     <div class="row sec"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="g_save">Save &amp; connect</button></div>`);
-  $('#g_save').onclick = async () => { const v = $('#g_cid').value.trim(); if (!/\.apps\.googleusercontent\.com$/.test(v)) { toast('That doesn’t look like a Google Client ID'); return; }
+  $('#g_save').onclick = async () => { const v = ($('#g_cid').value.match(/[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com/i) || [''])[0]; if (!v) { toast('That doesn’t look like a Google Client ID — copy it again from Google Cloud'); return; }
+    G.token = null; G.exp = 0; try { sessionStorage.removeItem('mt_gtok'); } catch (e) {}
     await put('settings', {...set(), googleClientId: v}); $('#layer').innerHTML = ''; gErr = '';
     try { await gConnect(); toast('Google Calendar connected'); await calRefresh(true); } catch (e) { gErr = e.message; } calendar(); };
 }
