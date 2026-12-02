@@ -134,9 +134,9 @@ function home() {
 function srcCard() {
   const cs = recs('cust'); if (!cs.length) return '';
   const by = {}; cs.forEach(c => { const k = c.source || 'Not recorded'; by[k] = by[k] || {n: 0, won: 0}; by[k].n++; });
-  recs('est').filter(e => e.status === 'Approved').forEach(e => { const k = (S.recs[e.cust] || {}).source || 'Not recorded'; by[k] = by[k] || {n: 0, won: 0}; by[k].won += revisedTotal(e.id); });
+  doneJobs().forEach(j => { const k = (S.recs[j.cust] || {}).source || 'Not recorded'; by[k] = by[k] || {n: 0, won: 0}; by[k].won += j.value; });
   const rows = Object.entries(by).sort((a, b) => b[1].won - a[1].won || b[1].n - a[1].n); const max = Math.max(1, ...rows.map(r => r[1].won));
-  return `<div class="card sec"><h2>Where your work comes from</h2><p class="note">Approved work by how the customer found you. Set the source on each customer.</p><table class="sec"><tbody>${rows.map(([k, v]) => `<tr class="click go" data-goto="customers:${esc(k)}"><td style="width:34%">${esc(k)}<div class="note">${v.n} customer${v.n === 1 ? '' : 's'}</div></td><td><div style="height:10px;border-radius:5px;background:var(--navy2);width:${Math.max(2, v.won / max * 100)}%"></div></td><td class="num" style="width:22%">${money(v.won)}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="card sec"><h2>Where your work comes from</h2><p class="note">Completed work by how the customer found you. Set the source on each customer.</p><table class="sec"><tbody>${rows.map(([k, v]) => `<tr class="click go" data-goto="customers:${esc(k)}"><td style="width:34%">${esc(k)}<div class="note">${v.n} customer${v.n === 1 ? '' : 's'}</div></td><td><div style="height:10px;border-radius:5px;background:var(--navy2);width:${Math.max(2, v.won / max * 100)}%"></div></td><td class="num" style="width:22%">${money(v.won)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 const billed = e => !!(e.invoiceId || e.billedInMarkate);
 const estStatus = e => billed(e) ? 'Invoiced' : e.status;
@@ -701,11 +701,23 @@ if ('serviceWorker' in navigator) {
    ========================================================================= */
 function monthKeys(n) { const out = []; const d = new Date(today() + 'T12:00'); d.setDate(1); for (let i = n - 1; i >= 0; i--) { const x = new Date(d); x.setMonth(d.getMonth() - i); out.push(x.toISOString().slice(0, 7)); } return out; }
 const monLabel = k => new Date(k + '-15T12:00').toLocaleDateString('en-US', {month: 'short'});
+/* Finished jobs = work orders marked Completed or Closed. One job per estimate (latest completion date), valued at the
+   estimate total plus approved change orders; a work order with no estimate is valued at its invoice. */
+function doneJobs() {
+  const out = {};
+  recs('wo').filter(w => ['Completed','Closed'].includes(w.status)).forEach(w => {
+    const d = (w.completed || w.updated || w.created || '').slice(0, 10); if (!d) return;
+    const key = w.estId && S.recs[w.estId] ? w.estId : w.id;
+    let val = 0, cust = w.cust;
+    if (key === w.estId) { val = revisedTotal(w.estId); cust = S.recs[w.estId].cust || cust; }
+    else { const inv = recs('inv').find(i => i.woId === w.id); val = inv ? calc(inv).total : 0; }
+    if (!out[key] || d > out[key].date) out[key] = {key, date: d, value: val, cust};
+  });
+  return Object.values(out);
+}
 function perfData(n = 12) {
   const keys = monthKeys(n), won = Object.fromEntries(keys.map(k => [k, 0])), got = Object.fromEntries(keys.map(k => [k, 0])), jobs = Object.fromEntries(keys.map(k => [k, 0]));
-  const apDate = r => (r.approved || r.respondedAt || r.sent || r.date || '').slice(0, 7);
-  recs('est').filter(e => e.status === 'Approved').forEach(e => { const k = apDate(e); if (k in won) { won[k] += calc(e).total; jobs[k]++; } });
-  recs('co').filter(e => e.status === 'Approved').forEach(e => { const k = apDate(e); if (k in won) won[k] += calc(e).total; });
+  doneJobs().forEach(j => { const k = j.date.slice(0, 7); if (k in won) { won[k] += j.value; jobs[k]++; } });
   recs('inv').forEach(i => (i.payments || []).forEach(p => { const k = (p.date || '').slice(0, 7); if (k in got) got[k] += num(p.amount); }));
   return keys.map(k => ({k, won: won[k], got: got[k], jobs: jobs[k]}));
 }
@@ -713,25 +725,24 @@ function perfCard() {
   const d = perfData(12), max = Math.max(1, ...d.flatMap(x => [x.won, x.got]));
   const nice = (() => { const p = Math.pow(10, Math.floor(Math.log10(max))); return Math.ceil(max / p) * p; })();
   const yr = today().slice(0, 4), ytd = { won: 0, got: 0, jobs: 0 };
-  recs('est').filter(e => e.status === 'Approved' && (e.approved || e.date || '').startsWith(yr)).forEach(e => { ytd.won += calc(e).total; ytd.jobs++; });
-  recs('co').filter(e => e.status === 'Approved' && (e.approved || e.date || '').startsWith(yr)).forEach(e => ytd.won += calc(e).total);
+  doneJobs().filter(j => j.date.startsWith(yr)).forEach(j => { ytd.won += j.value; ytd.jobs++; });
   recs('inv').forEach(i => (i.payments || []).forEach(p => { if ((p.date || '').startsWith(yr)) ytd.got += num(p.amount); }));
   const W = 720, H = 240, L = 54, B = 26, T = 10, cw = (W - L - 8) / d.length, bw = Math.min(16, cw / 3);
   const y = v => T + (H - T - B) * (1 - v / nice);
   const grid = [0, .25, .5, .75, 1].map(f => `<line x1="${L}" x2="${W - 4}" y1="${y(nice * f)}" y2="${y(nice * f)}" class="pg"/><text x="${L - 6}" y="${y(nice * f) + 4}" text-anchor="end" class="pt">${nice * f >= 1000 ? '$' + Math.round(nice * f / 1000) + 'k' : '$' + Math.round(nice * f)}</text>`).join('');
   const bars = d.map((x, i) => { const cx = L + cw * i + cw / 2;
-    return `<g><title>${monLabel(x.k)} ${x.k.slice(0, 4)} — Approved ${money(x.won)} (${x.jobs} job${x.jobs === 1 ? '' : 's'}) · Collected ${money(x.got)}</title>
+    return `<g><title>${monLabel(x.k)} ${x.k.slice(0, 4)} — Completed work ${money(x.won)} (${x.jobs} job${x.jobs === 1 ? '' : 's'}) · Collected ${money(x.got)}</title>
       <rect x="${cx - bw - 1}" y="${y(x.won)}" width="${bw}" height="${Math.max(0, H - B - y(x.won))}" rx="3" class="pb1"/>
       <rect x="${cx + 1}" y="${y(x.got)}" width="${bw}" height="${Math.max(0, H - B - y(x.got))}" rx="3" class="pb2"/>
       <text x="${cx}" y="${H - 8}" text-anchor="middle" class="pt">${monLabel(x.k)}</text></g>`; }).join('');
   const best = d.reduce((a, x) => x.won > a.won ? x : a, d[0]);
   return `<div class="card sec perf"><div class="row"><h2>Business performance</h2><span class="sp"></span>
-    <span class="lg"><i class="pb1"></i>Approved work</span><span class="lg"><i class="pb2"></i>Collected</span></div>
-    <div class="grid3 sec perf-kpi"><div class="go" data-goto="jobs:${yr}"><small>Approved in ${yr}</small><b>${money(ytd.won)}</b><em>${ytd.jobs} jobs</em></div>
+    <span class="lg"><i class="pb1"></i>Completed work</span><span class="lg"><i class="pb2"></i>Collected</span></div>
+    <div class="grid3 sec perf-kpi"><div class="go" data-goto="jobs:${yr}"><small>Completed work in ${yr}</small><b>${money(ytd.won)}</b><em>${ytd.jobs} job${ytd.jobs === 1 ? '' : 's'} finished</em></div>
       <div class="go" data-goto="invoices:Paid"><small>Collected in ${yr}</small><b>${money(ytd.got)}</b><em>payments recorded</em></div>
       <div class="go" data-goto="jobs:${yr}"><small>Average job</small><b>${money(ytd.jobs ? ytd.won / ytd.jobs : 0)}</b><em>${best.won ? 'Best month: ' + monLabel(best.k) : 'last 12 months'}</em></div></div>
-    <svg viewBox="0 0 ${W} ${H}" class="perf-svg" role="img" aria-label="Approved work and money collected by month, last 12 months">${grid}${bars}</svg>
-    <p class="note">Last 12 months. Approved work counts estimates and change orders by the date the customer approved; collected counts payments recorded on invoices.</p></div>`;
+    <svg viewBox="0 0 ${W} ${H}" class="perf-svg" role="img" aria-label="Completed work and money collected by month, last 12 months">${grid}${bars}</svg>
+    <p class="note">Last 12 months. Completed work counts a job when its work order is marked Completed or Closed (estimate plus approved change orders), in the month it was finished — estimates alone aren’t counted. Collected counts payments recorded on invoices.</p></div>`;
 }
 
 /* =========================================================================
