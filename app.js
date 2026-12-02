@@ -91,7 +91,8 @@ function route() {
   if (!loaded) return;
   const h = location.hash.slice(1) || 'home';
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + (h.startsWith('j-') ? 'jobs' : h.startsWith('v-i-') ? 'invoices' : h.startsWith('v-') ? 'estimates' : h.startsWith('w-') ? 'workorders' : h.startsWith('e-') || h.startsWith('o-') ? 'estimates' : h.startsWith('i-') ? 'invoices' : h.startsWith('c-') ? 'customers' : h)));
-  $('#coName').textContent = '· ' + (set().company || 'Estimates & invoices');
+  $('#coName').textContent = set().company || 'Estimates & invoices';
+  { const L = $('#hdLogo'), src = set().logo; if (L) { if (src && L.getAttribute('src') !== src) L.src = src; L.hidden = !src; } }
   if (h.startsWith('e-') || h.startsWith('i-') || h.startsWith('o-')) return editor(h);
   if (h.startsWith('c-')) return custEditor(h);
   if (h.startsWith('w-')) return woEditor(h);

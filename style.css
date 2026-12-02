@@ -275,3 +275,21 @@ nav{scrollbar-width:none}nav::-webkit-scrollbar{display:none}
 .ph-view{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
 .photos-card{border-top:5px solid var(--violet)}
 .card.photos-card>.row>h2::before{background:var(--violet)}
+
+/* ===== Light theme + logo in header (Dec 2026) ===== */
+:root,:root[data-theme=dark]{color-scheme:light;--bg:#f6f8fc;--pad:#ffffff;--ink:#16222f;--mute:#5d6a7a;--line:#e2e7ef;--soft:#f3f6fa;--navy2:#1F3A5F}
+body{background:linear-gradient(180deg,#eef3fa 0,#f6f8fc 320px) no-repeat,#f6f8fc}
+header{background:#fff;color:var(--ink);box-shadow:0 2px 14px rgb(20 40 70/.07);padding-bottom:0}
+header::after{height:3px}
+.brand-l{display:flex;align-items:center;gap:14px}
+#hdLogo{height:46px;max-width:150px;object-fit:contain;border-radius:8px}
+.brand .mt{font-family:Archivo;font-size:21px;letter-spacing:.01em;color:#1F3A5F;display:block;line-height:1.1}
+.brand .mt i{font-style:normal;color:var(--acc)}
+#coName{display:block;font-size:13px;color:var(--mute);opacity:1}
+#sync{color:var(--mute);font-size:13px}
+nav{margin-top:10px}
+nav a{color:#41536a;border-radius:0;padding:12px 14px 11px;border-bottom:3px solid transparent}
+nav a:hover{color:#1F3A5F;background:#f1f5fb}
+nav a.on{background:transparent;color:var(--acc);box-shadow:none;border-bottom-color:var(--acc)}
+.cal-h div{background:#f3f6fa}
+@media(max-width:600px){#hdLogo{height:38px}.brand .mt{font-size:19px}}
