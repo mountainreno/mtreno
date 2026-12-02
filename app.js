@@ -730,12 +730,12 @@ async function gConnect(silent) {
   if (!gCid()) throw new Error('Google Calendar is not set up yet.');
   await gLoad();
   return new Promise((ok, no) => {
-    G.client = google.accounts.oauth2.initTokenClient({client_id: gCid(), scope: 'https://www.googleapis.com/auth/calendar.events',
+    G.client = google.accounts.oauth2.initTokenClient({client_id: gCid(), scope: 'https://www.googleapis.com/auth/calendar.events', hint: (set().googleEmail || set().email || ''),
       callback: r => { if (r.error) return no(new Error(r.error_description || r.error)); G.token = r.access_token; G.exp = Date.now() + (r.expires_in || 3600) * 1000;
         try { sessionStorage.setItem('mt_gtok', JSON.stringify({token: G.token, exp: G.exp})); } catch (e) {}
         put('settings', {...set(), googleConnected: true}); ok(); },
       error_callback: e => no(new Error(e && e.type === 'popup_closed' ? 'Google sign-in was closed.' : 'Google sign-in failed.'))});
-    G.client.requestAccessToken({prompt: silent ? '' : (set().googleConnected ? '' : 'consent')});
+    G.client.requestAccessToken({prompt: silent ? '' : (set().googleConnected ? 'select_account' : 'select_account consent'), hint: (set().googleEmail || set().email || '')});
   });
 }
 async function gApi(path, opt = {}) {
