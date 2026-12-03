@@ -1,9 +1,20 @@
-<!doctype html><meta charset="utf-8"><title>Connecting Google…</title><meta name="viewport" content="width=device-width,initial-scale=1">
-<body style="font-family:system-ui,sans-serif;padding:40px;text-align:center;color:#1e3a5f">Connecting Google Calendar…
+<!doctype html><meta charset="utf-8"><title>Connecting Google Calendar…</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<body style="font-family:system-ui,sans-serif;padding:40px 20px;text-align:center;color:#1e3a5f;max-width:520px;margin:auto">
+<h2 id="h">Connecting Google Calendar…</h2><p id="m">One moment.</p>
+<p><a id="go" href="/#calendar" style="display:none;background:#f26430;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600">Open MTreno</a></p>
+<script src="config.js"></script>
 <script>
-(function () {
-  var p = new URLSearchParams(location.search);
-  try { localStorage.setItem('mt_gcode', JSON.stringify({code: p.get('code') || '', state: p.get('state') || '', error: p.get('error') || '', at: Date.now()})); } catch (e) {}
-  location.replace('/#calendar');
+(async function () {
+  var p = new URLSearchParams(location.search), code = p.get('code'), state = p.get('state'), err = p.get('error');
+  var H = document.getElementById('h'), M = document.getElementById('m'), G = document.getElementById('go');
+  function done(ok, msg) { H.textContent = ok ? 'Google Calendar connected ✓' : 'Could not connect'; M.textContent = msg; G.style.display = 'inline-block'; if (ok) setTimeout(function () { location.replace('/#calendar'); }, 1500); }
+  if (err || !code) return done(false, err === 'access_denied' ? 'Sign-in was cancelled. Go back to MTreno and try again.' : 'Google did not send a sign-in code (' + (err || 'none') + ').');
+  try {
+    var c = window.MRR_CONFIG || {};
+    var r = await fetch(c.supabaseUrl + '/functions/v1/google-calendar', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: c.supabaseAnonKey, Authorization: 'Bearer ' + c.supabaseAnonKey }, body: JSON.stringify({ action: 'finish', code: code, state: state }) });
+    var j = await r.json().catch(function () { return {}; });
+    if (j.ok) { try { localStorage.removeItem('mt_gtok'); } catch (e) {} return done(true, 'MTreno will now stay connected to your Google Calendar on all your devices. Taking you back…'); }
+    done(false, j.error === 'expired' ? 'That sign-in link expired. Go back to MTreno and tap Connect again.' : j.error === 'no_refresh_token' ? 'Google did not give a long-term pass. Open myaccount.google.com/permissions, remove MTreno, then connect again.' : 'Error: ' + (j.error || r.status));
+  } catch (e) { done(false, 'Network error. Check your connection and try again.'); }
 })();
 </script></body>

@@ -870,27 +870,26 @@ async function gEnsure() {
   if (!G.srvBusy) G.srvBusy = gFn({action: 'token'}).then(r => { if (r.data) gSetTok(r.data); else if (r.err === 'not_connected') put('settings', {...set(), gServer: false}); }).finally(() => { G.srvBusy = null; });
   await G.srvBusy; return gReady();
 }
-/* Connect with a long-term pass: full-page trip to Google and back through /oauth.html */
+/* Connect with a long-term pass: trip to Google and back through /oauth.html, which finishes on the server
+   (works even if your phone opens Google in another browser or app). */
 async function gConnectServer() {
   const probe = await gFn({action: 'token'});
   if (probe.data) { gSetTok(probe.data); put('settings', {...set(), gServer: true, googleConnected: true}); return 'done'; }
-  if (probe.err !== 'not_connected') return 'unavailable'; // helper not installed yet -> use the old 1-hour sign-in
-  const st = uid() + uid(); try { localStorage.setItem('mt_gstate', st); } catch (e) {}
-  const q = new URLSearchParams({client_id: gCid(), redirect_uri: location.origin + '/oauth.html', response_type: 'code', scope: G_SCOPE, access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state: st, login_hint: set().googleEmail || set().email || ''});
+  if (probe.err !== 'not_connected') return 'unavailable'; // helper not installed -> old 1-hour sign-in
+  const st = await gFn({action: 'start'}); if (!st.data || !st.data.state) return 'unavailable';
+  const q = new URLSearchParams({client_id: gCid(), redirect_uri: 'https://estimates.mountainrenovationandrepair.com/oauth.html', response_type: 'code', scope: G_SCOPE, access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state: st.data.state, login_hint: set().googleEmail || set().email || ''});
+  put('settings', {...set(), gServer: true, googleConnected: true});
   location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + q; return 'redirect';
 }
-async function gFinishConnect() { // runs after Google sends you back
-  let g; try { g = JSON.parse(localStorage.getItem('mt_gcode') || 'null'); localStorage.removeItem('mt_gcode'); } catch (e) {} if (!g) return;
-  const st = localStorage.getItem('mt_gstate'); localStorage.removeItem('mt_gstate');
-  if (g.error || !g.code) { gErr = g.error === 'access_denied' ? 'Google sign-in was cancelled.' : 'Google sign-in failed: ' + (g.error || 'no code'); return; }
-  if (!st || g.state !== st || Date.now() - g.at > 10 * 60000) { gErr = 'Google sign-in expired. Tap Connect again.'; return; }
-  toast('Finishing Google Calendar connection…');
-  const r = await gFn({action: 'exchange', code: g.code, redirect_uri: location.origin + '/oauth.html'});
-  if (r.data) { gSetTok(r.data); put('settings', {...set(), gServer: true, googleConnected: true}); gErr = ''; toast('Google Calendar connected — it will stay connected'); }
-  else gErr = r.err === 'no_refresh_token' ? 'Google did not give a long-term pass. Open myaccount.google.com/permissions, remove MTreno, then tap Connect again.' : 'Google Calendar: ' + r.err;
-  if (location.hash === '#calendar') { calendar(); calRefresh(true); }
-}
-setInterval(() => { if (loaded && localStorage.getItem('mt_gcode')) gFinishConnect(); }, 1000);
+/* Coming back to the app (or after connecting on another device): pick up the server pass */
+let gChk = 0;
+async function gRecheck() { if (!loaded || !gCid() || gReady() || Date.now() - gChk < 20000) return; gChk = Date.now();
+  const r = await gFn({action: 'token'}); if (r.data) { gSetTok(r.data); if (!gSrv()) put('settings', {...set(), gServer: true, googleConnected: true}); if (location.hash === '#calendar') { calendar(); calRefresh(true); } }
+  else if (r.err === 'not_connected') gChk = Date.now() + 10 * 60000;
+  if (r.err === 'not_connected' && gSrv()) { put('settings', {...set(), gServer: false}); if (location.hash === '#calendar') calendar(); } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(gRecheck, 800); });
+addEventListener('hashchange', () => { if (location.hash === '#calendar') setTimeout(gRecheck, 300); });
+setInterval(gRecheck, 15000); setTimeout(gRecheck, 2500);
 const gCid = () => (set().googleClientId || '').trim();
 function gLoad() { if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve(); if (G.loading) return G.loading;
   G.loading = new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = ok; s.onerror = () => { G.loading = null; no(new Error('Could not load Google sign-in')); }; document.head.appendChild(s); }); return G.loading; }
