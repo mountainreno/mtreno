@@ -854,16 +854,43 @@ function jobTodosCard(jobId) {
 const G = { token: null, exp: 0, client: null, loading: null };
 try { const s = JSON.parse(localStorage.getItem('mt_gtok') || 'null'); if (s && s.exp > Date.now() + 60000) { G.token = s.token; G.exp = s.exp; } } catch (e) {}
 const gReady = () => G.token && G.exp > Date.now() + 30000;
-/* Google only hands browser apps a 1-hour pass. Once you've connected, renew it quietly on your next tap
-   (no account picker or consent screen) so you don't have to press Connect again. */
-let gRenewAt = 0;
-document.addEventListener('pointerdown', () => {
-  if (!loaded || !set().googleConnected || !gCid() || G.renewing) return;
-  if (G.token && G.exp > Date.now() + 5 * 60000) return;
-  if (Date.now() - gRenewAt < 2 * 60000) return; gRenewAt = Date.now();
-  G.renewing = true; gConnect(true).then(() => { if (location.hash === '#calendar' && typeof calRefresh === 'function') calRefresh(true); }).catch(() => {}).finally(() => { G.renewing = false; });
-}, true);
-setInterval(() => { if (loaded && set().googleConnected && gCid() && !(window.google && google.accounts)) gLoad().catch(() => {}); }, 5000);
+/* Google only hands browser apps a 1-hour pass. With the server helper (Supabase function "google-calendar")
+   MTreno keeps a long-term Google pass on the server and fetches a fresh hour whenever it needs one — no reconnecting. */
+const gSrv = () => !!set().gServer;
+const GFN = 'google-calendar', G_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+function gSetTok(d) { G.token = d.access_token; G.exp = Date.now() + (d.expires_in || 3600) * 1000; try { localStorage.setItem('mt_gtok', JSON.stringify({token: G.token, exp: G.exp})); } catch (e) {} }
+async function gFn(body) { // -> {data} or {err: 'code'}
+  try { const {data, error} = await sb.functions.invoke(GFN, {body});
+    if (!error) return {data};
+    let b = {}; try { b = await error.context.json(); } catch (e) {}
+    return {err: b.error || (error.context && error.context.status === 404 ? 'missing' : 'failed')};
+  } catch (e) { return {err: 'failed'}; } }
+async function gEnsure() {
+  if (gReady()) return true; if (!gSrv()) return false;
+  if (!G.srvBusy) G.srvBusy = gFn({action: 'token'}).then(r => { if (r.data) gSetTok(r.data); else if (r.err === 'not_connected') put('settings', {...set(), gServer: false}); }).finally(() => { G.srvBusy = null; });
+  await G.srvBusy; return gReady();
+}
+/* Connect with a long-term pass: full-page trip to Google and back through /oauth.html */
+async function gConnectServer() {
+  const probe = await gFn({action: 'token'});
+  if (probe.data) { gSetTok(probe.data); put('settings', {...set(), gServer: true, googleConnected: true}); return 'done'; }
+  if (probe.err !== 'not_connected') return 'unavailable'; // helper not installed yet -> use the old 1-hour sign-in
+  const st = uid() + uid(); try { localStorage.setItem('mt_gstate', st); } catch (e) {}
+  const q = new URLSearchParams({client_id: gCid(), redirect_uri: location.origin + '/oauth.html', response_type: 'code', scope: G_SCOPE, access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state: st, login_hint: set().googleEmail || set().email || ''});
+  location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + q; return 'redirect';
+}
+async function gFinishConnect() { // runs after Google sends you back
+  let g; try { g = JSON.parse(localStorage.getItem('mt_gcode') || 'null'); localStorage.removeItem('mt_gcode'); } catch (e) {} if (!g) return;
+  const st = localStorage.getItem('mt_gstate'); localStorage.removeItem('mt_gstate');
+  if (g.error || !g.code) { gErr = g.error === 'access_denied' ? 'Google sign-in was cancelled.' : 'Google sign-in failed: ' + (g.error || 'no code'); return; }
+  if (!st || g.state !== st || Date.now() - g.at > 10 * 60000) { gErr = 'Google sign-in expired. Tap Connect again.'; return; }
+  toast('Finishing Google Calendar connection…');
+  const r = await gFn({action: 'exchange', code: g.code, redirect_uri: location.origin + '/oauth.html'});
+  if (r.data) { gSetTok(r.data); put('settings', {...set(), gServer: true, googleConnected: true}); gErr = ''; toast('Google Calendar connected — it will stay connected'); }
+  else gErr = r.err === 'no_refresh_token' ? 'Google did not give a long-term pass. Open myaccount.google.com/permissions, remove MTreno, then tap Connect again.' : 'Google Calendar: ' + r.err;
+  if (location.hash === '#calendar') { calendar(); calRefresh(true); }
+}
+setInterval(() => { if (loaded && localStorage.getItem('mt_gcode')) gFinishConnect(); }, 1000);
 const gCid = () => (set().googleClientId || '').trim();
 function gLoad() { if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve(); if (G.loading) return G.loading;
   G.loading = new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = ok; s.onerror = () => { G.loading = null; no(new Error('Could not load Google sign-in')); }; document.head.appendChild(s); }); return G.loading; }
@@ -880,9 +907,9 @@ async function gConnect(silent) {
   });
 }
 async function gApi(path, opt = {}) {
-  if (!gReady()) throw new Error('not-connected');
+  if (!gReady() && !(await gEnsure())) throw new Error('not-connected');
   const r = await fetch('https://www.googleapis.com/calendar/v3/' + path, {...opt, headers: {Authorization: 'Bearer ' + G.token, 'Content-Type': 'application/json', ...(opt.headers || {})}});
-  if (r.status === 401) { G.token = null; localStorage.removeItem('mt_gtok'); throw new Error('not-connected'); }
+  if (r.status === 401) { G.token = null; G.exp = 0; localStorage.removeItem('mt_gtok'); if (!opt._retry && await gEnsure()) return gApi(path, {...opt, _retry: true}); throw new Error('not-connected'); }
   if (r.status === 204) return null;
   const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error((j.error && j.error.message) || ('Google Calendar error ' + r.status)); e.status = r.status; throw e; } return j;
 }
@@ -903,7 +930,7 @@ function woEvent(w) {
 /* Push one work order to Google (create / update / delete). Quiet unless asked. */
 async function gSyncWO(id, loud) {
   const w = S.recs[id]; if (!w || !gCid()) return;
-  if (!gReady()) { if (loud) toast('Connect Google Calendar on the Calendar tab first'); return; }
+  if (!gReady() && !(await gEnsure())) { if (loud) toast('Connect Google Calendar on the Calendar tab first'); return; }
   try {
     if (!w.sched || w.status === 'Closed' && !w.gcalId) { if (w.gcalId && !w.sched) { await gApi('calendars/primary/events/' + encodeURIComponent(w.gcalId), {method: 'DELETE'}).catch(() => {}); put(id, {...S.recs[id], gcalId: ''}); } return; }
     const body = JSON.stringify(woEvent(w)); let ev;
@@ -951,13 +978,13 @@ function calItems(ym) {
 function calendar() {
   calMonth = calMonth || today().slice(0, 7);
   const ym = calMonth, first = new Date(ym + '-01T12:00'), startDow = first.getDay(), dim = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
-  const items = calItems(ym), tdy = today(), cid = gCid(), conn = gReady();
+  const items = calItems(ym), tdy = today(), cid = gCid(), conn = gReady() || gSrv();
   const cells = []; for (let i = 0; i < startDow; i++) cells.push(null); for (let d = 1; d <= dim; d++) cells.push(ym + '-' + String(d).padStart(2, '0')); while (cells.length % 7) cells.push(null);
   const it = x => `<a class="ci ${x.cls}" href="${esc(x.href)}" ${x.ext ? 'target="_blank" rel="noopener"' : ''} title="${esc(x.label + ' — ' + x.sub)}">${esc(x.label)}</a>`;
   const listDays = Object.keys(items).filter(d => d.startsWith(ym)).sort();
   const unsched = recs('wo').filter(w => !w.sched && ['New','Scheduled'].includes(w.status));
   $('#app').innerHTML = `<div class="row"><h1>Calendar</h1><span class="sp"></span>
-    ${cid ? (conn ? `<span class="pill p-Approved">Google Calendar connected</span><button class="btn sm" id="gSyncAll">Sync jobs</button>` : `<button class="btn pri" id="gConn">Connect Google Calendar</button>`) + `<button class="btn ghost sm" id="gSetup">Change Client ID</button>` : `<button class="btn" id="gSetup">Set up Google Calendar</button>`}
+    ${cid ? (conn ? `<span class="pill p-Approved">Google Calendar connected</span>${gSrv() ? '' : '<button class="btn sm pri" id="gConn" title="Stop asking me to reconnect">Keep me connected</button>'}<button class="btn sm" id="gSyncAll">Sync jobs</button>` : `<button class="btn pri" id="gConn">Connect Google Calendar</button>`) + `<button class="btn ghost sm" id="gSetup">Change Client ID</button>` : `<button class="btn" id="gSetup">Set up Google Calendar</button>`}
     <button class="btn pri" id="calNew">+ Event</button></div>
     ${gErr ? `<div class="banner">${esc(gErr)}</div>` : ''}
     <div class="row sec cal-nav"><button class="btn sm" data-m="-1" aria-label="Previous month">‹</button><h2 style="min-width:190px;text-align:center">${first.toLocaleDateString('en-US', {month: 'long', year: 'numeric'})}</h2><button class="btn sm" data-m="1" aria-label="Next month">›</button><button class="btn sm ghost" data-m="0">Today</button><span class="sp"></span>
@@ -971,11 +998,11 @@ function calendar() {
   document.querySelectorAll('[data-sched]').forEach(i => i.onchange = () => { const w = S.recs[i.dataset.sched]; put(i.dataset.sched, {...w, sched: i.value, status: w.status === 'New' ? 'Scheduled' : w.status, updated: new Date().toISOString()}); gSyncSoon(i.dataset.sched); calendar(); });
   $('#calNew').onclick = () => newEventModal(tdy >= ym ? (tdy.startsWith(ym) ? tdy : ym + '-01') : ym + '-01');
   if ($('#gSetup')) $('#gSetup').onclick = gSetupModal;
-  if ($('#gConn')) $('#gConn').onclick = async () => { gErr = ''; try { await gConnect(); toast('Google Calendar connected'); await calRefresh(true); } catch (e) { gErr = e.message; calendar(); } };
+  if ($('#gConn')) $('#gConn').onclick = async () => { gErr = ''; try { const m = gCid() ? await gConnectServer() : 'unavailable'; if (m === 'redirect') return; if (m === 'unavailable') await gConnect(); toast('Google Calendar connected'); await calRefresh(true); } catch (e) { gErr = e.message; calendar(); } };
   if ($('#gSyncAll')) $('#gSyncAll').onclick = async () => { const ws = recs('wo').filter(w => w.sched && w.status !== 'Closed'); for (const w of ws) await gSyncWO(w.id); toast(ws.length + ' job' + (ws.length === 1 ? '' : 's') + ' synced to Google Calendar'); calRefresh(true); };
 }
 async function calRefresh(force) {
-  if (!gReady() || !calMonth) return;
+  if (!calMonth) return; if (!gReady() && !(await gEnsure())) { if (location.hash === '#calendar' && !gSrv()) calendar(); return; }
   if (gEvents[calMonth] && !force) return;
   try { await gFetchMonth(calMonth); gErr = ''; } catch (e) { gErr = e.message === 'not-connected' ? '' : 'Google Calendar: ' + e.message; }
   if ((location.hash.slice(1) || 'home') === 'calendar') calendar();
@@ -984,13 +1011,13 @@ function newEventModal(day) {
   const jobs = recs('wo').filter(w => !['Closed'].includes(w.status));
   modal(`<h2>New event</h2>
     <div class="grid2 sec"><div><label for="ne_d">Date</label><input type="date" id="ne_d" value="${esc(day)}"></div><div><label for="ne_t">Time (optional)</label><input id="ne_t" placeholder="9:00 am"></div></div>
-    <div class="sec"><label for="ne_k">What is it?</label><select id="ne_k"><option value="todo">To-do (saved in MTreno)</option>${jobs.length ? '<option value="job">Schedule a work order</option>' : ''}${gReady() ? '<option value="g">Google Calendar event (estimate visit, meeting…)</option>' : ''}</select></div>
+    <div class="sec"><label for="ne_k">What is it?</label><select id="ne_k"><option value="todo">To-do (saved in MTreno)</option>${jobs.length ? '<option value="job">Schedule a work order</option>' : ''}${gReady() || gSrv() ? '<option value="g">Google Calendar event (estimate visit, meeting…)</option>' : ''}</select></div>
     <div class="sec" id="ne_jw" hidden><label for="ne_j">Work order</label><select id="ne_j">${jobs.map(w => `<option value="${esc(w.id)}">${esc(w.no)} · ${esc(custName(w.cust))} — ${esc(w.title || '')}</option>`).join('')}</select></div>
     <div class="sec" id="ne_tw"><label for="ne_x">Title</label><input id="ne_x" placeholder="Estimate walk-through at the Smith house"></div>
     <div class="sec" id="ne_lw" hidden><label for="ne_l">Address (optional)</label><input id="ne_l"></div>
     <div class="row sec"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="ne_go">Save</button></div>`);
   const k = $('#ne_k'), sync = () => { $('#ne_jw').hidden = k.value !== 'job'; $('#ne_tw').hidden = k.value === 'job'; $('#ne_lw').hidden = k.value !== 'g'; };
-  k.onchange = sync; if (!gReady() && !jobs.length) k.value = 'todo'; sync();
+  k.onchange = sync; if (!gReady() && !gSrv() && !jobs.length) k.value = 'todo'; sync();
   $('#ne_go').onclick = async () => { const d = $('#ne_d').value, t = $('#ne_t').value.trim(), x = $('#ne_x').value.trim(); if (!d) { toast('Pick a date'); return; }
     if (k.value === 'todo') { if (!x) { toast('Add a title'); return; } put('t-' + uid(), {kind: 'todo', job: '', text: (t ? t + ' — ' : '') + x, due: d, done: false, created: new Date().toISOString()}); }
     else if (k.value === 'job') { const id = $('#ne_j').value, w = S.recs[id]; put(id, {...w, sched: d, time: t || w.time, status: w.status === 'New' ? 'Scheduled' : w.status, updated: new Date().toISOString()}); gSyncSoon(id); }
