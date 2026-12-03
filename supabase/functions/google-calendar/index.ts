@@ -44,7 +44,7 @@ Deno.serve(async (req) => {
     const st = crypto.randomUUID() + crypto.randomUUID();
     await admin.from('google_pending').delete().lt('created_at', new Date(Date.now() - 3600000).toISOString());
     const { error } = await admin.from('google_pending').insert({ state: st, owner: user.id });
-    if (error) return json({ error: 'start_failed' }, 500);
+    if (error) { console.error('start insert failed', error); return json({ error: 'start_failed: ' + error.message }, 500); }
     return json({ state: st });
   }
   const okRedirect = (u: string) => u === 'postmessage' || /^https:\/\/estimates\.mountainrenovationandrepair\.com\/oauth\.html$/.test(u) || /^http:\/\/localhost(:\d+)?\/oauth\.html$/.test(u);
