@@ -93,6 +93,7 @@ function route() {
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + (h.startsWith('j-') ? 'jobs' : h.startsWith('v-i-') ? 'invoices' : h.startsWith('v-') ? 'estimates' : h.startsWith('w-') ? 'workorders' : h.startsWith('e-') || h.startsWith('o-') ? 'estimates' : h.startsWith('i-') ? 'invoices' : h.startsWith('c-') ? 'customers' : h.startsWith('k-') ? 'contractors' : h)));
   $('#coName').textContent = set().company || 'Estimates & invoices';
   { const L = $('#hdLogo'), src = set().logo; if (L) { if (src && L.getAttribute('src') !== src) L.src = src; L.hidden = !src; } }
+  coSync();
   if (h.startsWith('e-') || h.startsWith('i-') || h.startsWith('o-')) return editor(h);
   if (h.startsWith('c-')) return custEditor(h);
   if (h.startsWith('k-')) return subEditor(h);
@@ -168,9 +169,22 @@ function convertToInvoice(h) {
   const cos = approvedCOs(h).filter(c => !c.invoiceId); iv.items = iv.items.concat(coLines(cos, iv)); cos.forEach(c => put(c.id, {...S.recs[c.id], invoiceId: id}));
   put(id, iv); put(h, {...S.recs[h], invoiceId: id}); toast('Invoice ' + iv.no + ' created'); return id;
 }
-function newChangeOrder(estId) {
+/* Approved change orders flow into the job's existing work order as new tasks */
+const coTasks = c => (c.items || []).filter(i => i.desc && i.cat !== 'Material').flatMap(i => { const ds = String(i.notes || '').split('\n').map(t => t.replace(/^[-•*]\s*/, '').trim()).filter(Boolean); return ds.length ? ds.map(t => ({text: `${c.no}: ${i.desc} — ${t}`, done: false, co: c.id})) : [{text: `${c.no}: ${i.desc}`, done: false, co: c.id}]; });
+const coMats = c => (c.items || []).filter(i => i.desc && i.cat === 'Material').map(i => `${c.no}: ${i.desc}${num(i.qty) !== 1 ? ' × ' + num(i.qty) + ' ' + (i.unit || '') : ''}`);
+function coSync() {
+  recs('wo').forEach(w => { if (!w.estId || !S.recs[w.estId]) return; if (draft && draft.id === w.id && dirty) return;
+    const ap = approvedCOs(w.estId).map(c => c.id);
+    if (!Array.isArray(w.coSynced)) { const {id, ...d} = w; put(id, {...d, coSynced: ap}); return; } // existing jobs: start tracking from now
+    const add = ap.filter(x => !w.coSynced.includes(x)); if (!add.length) return;
+    const cos = add.map(x => S.recs[x] && {...S.recs[x], id: x}).filter(Boolean), {id, ...d} = w;
+    const mats = cos.flatMap(coMats);
+    put(id, {...d, tasks: (d.tasks || []).concat(...cos.map(coTasks)), materials: [d.materials, ...mats].filter(Boolean).join('\n'), coSynced: w.coSynced.concat(add), coNew: cos.map(c => c.no).join(', '), updated: new Date().toISOString()});
+    if (draft && draft.id === id) draft = null; });
+}
+function newChangeOrder(estId, fromWo) {
   const e = S.recs[estId]; if (!e) return; const id = 'o-' + uid();
-  put(id, {kind:'co', no: nextNo('co', 'CO-'), estId, cust: e.cust, title:'', reason:'', days:'', addr: e.addr, date: today(), status:'Draft',
+  put(id, {kind:'co', fromWo: fromWo || '', no: nextNo('co', 'CO-'), estId, cust: e.cust, title:'', reason:'', days:'', addr: e.addr, date: today(), status:'Draft',
     items:[{cat:'Labor', desc:'', qty:1, unit:'job', rate:0}], markup: e.markup, markupOn: e.markupOn, laborMarkup: e.laborMarkup, tax: e.tax, taxMatOnly: e.taxMatOnly, deposit: 0, discount: 0,
     terms: 'This change order becomes part of the original agreement once signed. All other terms of estimate ' + (e.no || '') + ' remain unchanged.', notes:'', created: today(), updated: new Date().toISOString()});
   location.hash = id;
@@ -382,6 +396,11 @@ function woEditor(h) {
     <div class="grid2 sec"><div><label for="w_addr">Job address</label><input id="w_addr" data-w="addr" value="${esc(w.addr)}"></div><div><label for="w_title">Job</label><input id="w_title" data-w="title" value="${esc(w.title)}"></div></div>
    </div>
    <div class="card sec"><div class="row"><h2>Tasks</h2><span class="sp"></span><span class="note" id="tcount"></span></div><div id="tasks" class="sec"></div><button class="btn sm sec" id="addT">+ Task</button></div>
+   ${w.estId && S.recs[w.estId] ? (() => { const cs = cosFor(w.estId); return `<div class="card sec"><div class="row"><h2>Change orders</h2><span class="sp"></span><button class="btn sm dark" id="woCO">+ Change order</button></div>
+    ${w.coNew ? `<div class="banner sec">Approved by the customer: <b>${esc(w.coNew)}</b>. Its work was added to the tasks above. <button class="btn ghost sm" id="coOk">OK</button></div>` : ''}
+    ${cs.length ? `<table class="list sec"><tbody>${cs.map(c => `<tr class="click" data-go="#${esc(c.id)}"><td><b>${esc(c.no)}</b><div class="note">${esc(c.title || 'Untitled change')}</div></td><td><span class="pill p-${esc(c.status)}">${esc(c.status === 'Sent' ? 'Waiting on customer' : c.status)}</span></td><td class="num">${money(calc(c).total)}</td></tr>`).join('')}</tbody></table>
+      <div class="sec" style="max-width:360px;margin-left:auto"><div class="tl"><span>Original estimate</span><span>${money(calc(est).total)}</span></div><div class="tl"><span>Approved changes</span><span>${money(approvedCOs(w.estId).reduce((a, c) => a + calc(c).total, 0))}</span></div><div class="tl b"><span>Revised contract</span><span>${money(revisedTotal(w.estId))}</span></div></div>`
+    : '<p class="note sec">Something changed on the job? Add a change order, preview it and send it to the customer to sign. Once they approve, its work is added to this work order\'s tasks.</p>'}</div>`; })() : ''}
    ${est && (est.photos || []).length ? `<div class="card sec"><div class="row"><h2>Job photos</h2><span class="sp"></span><a href="#${esc(w.estId)}">From ${esc(est.no)}</a></div><div class="ph-grid ph-view sec">${photoGrid(est.photos, false)}</div></div>` : ''}
    <div class="card sec"><div class="grid2"><div><label for="w_mat">Materials to bring / order</label><textarea id="w_mat" data-w="materials" style="min-height:110px">${esc(w.materials || '')}</textarea></div><div><label for="w_notes">Notes for the crew (gate code, pets, parking…)</label><textarea id="w_notes" data-w="notes" style="min-height:110px">${esc(w.notes || '')}</textarea></div></div></div>
   </div>
@@ -408,6 +427,9 @@ function woEditor(h) {
   document.querySelectorAll('[data-w]').forEach(i => i[i.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => { w[i.dataset.w] = i.value; if (['sched','time','crew'].includes(i.dataset.w) && typeof gSyncSoon === 'function') setTimeout(() => gSyncSoon(h), 300); if (i.dataset.w === 'sched' && i.value && w.status === 'New') { w.status = 'Scheduled'; flush(); woEditor(h); return; } ch(); });
   document.querySelectorAll('[data-ws]').forEach(b => b.onclick = () => { w.status = b.dataset.ws; if (w.status === 'Started' && !w.started) w.started = today(); if (w.status === 'Completed' && !w.completed) w.completed = today(); flush(); woEditor(h); });
   $('#pdf').onclick = () => woPdf(w);
+  if ($('#woCO')) $('#woCO').onclick = () => { flush(); draft = null; newChangeOrder(w.estId, h); };
+  if ($('#coOk')) $('#coOk').onclick = () => { w.coNew = ''; flush(); woEditor(h); };
+  bindRows();
   if ($('#winv')) $('#winv').onclick = () => { flush(); draft = null; const id = convertToInvoice(w.estId); location.hash = id; };
   $('#del').onclick = () => ask(`Delete ${w.no}? This can’t be undone.`, () => { clearTimeout(saveT); dirty = false; draft = null; if (est.woId === h) put(w.estId, {...S.recs[w.estId], woId: ''}); put(h, null); location.hash = 'workorders'; });
 }
@@ -459,7 +481,7 @@ function editor(h) {
   const r = S.recs[h]; if (!r) { location.hash = h.startsWith('i-') ? 'invoices' : 'estimates'; return; }
   if (!draft || draft.id !== h) draft = {...JSON.parse(JSON.stringify(r)), id: h};
   const d = draft, inv = d.kind === 'inv', co = d.kind === 'co', par = co ? (S.recs[d.estId] || {}) : null, cs = recs('cust').sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  const back = co ? `<a class="btn ghost" href="#${esc(d.estId)}">← ${esc(par.no || 'Estimate')}</a>` : `<a class="btn ghost" href="#${inv ? 'invoices' : 'estimates'}">← ${inv ? 'Invoices' : 'Estimates'}</a>`;
+  const back = co ? (d.fromWo && S.recs[d.fromWo] ? `<a class="btn ghost" href="#${esc(d.fromWo)}">← ${esc(S.recs[d.fromWo].no || 'Work order')}</a>` : `<a class="btn ghost" href="#${esc(d.estId)}">← ${esc(par.no || 'Estimate')}</a>`) : `<a class="btn ghost" href="#${inv ? 'invoices' : 'estimates'}">← ${inv ? 'Invoices' : 'Estimates'}</a>`;
   const myCOs = !inv && !co ? cosFor(h) : [], invEst = inv && d.estId ? d.estId : null;
   const unbilled = invEst ? approvedCOs(invEst).filter(c => !c.invoiceId) : [];
   $('#app').innerHTML = `<div class="row">${back}<span class="sp"></span><span class="note" id="sv">Saved</span><button class="btn pri" id="pvTop" title="See it exactly as your customer will">👁 Preview</button></div>
