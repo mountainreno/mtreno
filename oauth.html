@@ -6,14 +6,15 @@
 <script>
 (async function () {
   var p = new URLSearchParams(location.search), code = p.get('code'), state = p.get('state'), err = p.get('error');
+  var back = 'calendar'; try { back = localStorage.getItem('mt_gback') || 'calendar'; localStorage.removeItem('mt_gback'); } catch (e) {}
   var H = document.getElementById('h'), M = document.getElementById('m'), G = document.getElementById('go');
-  function done(ok, msg) { H.textContent = ok ? 'Google Calendar connected ✓' : 'Could not connect'; M.textContent = msg; G.style.display = 'inline-block'; if (ok) setTimeout(function () { location.replace('/#calendar'); }, 1500); }
+  function done(ok, msg) { H.textContent = ok ? 'Google connected ✓' : 'Could not connect'; M.textContent = msg; G.style.display = 'inline-block'; if (ok) setTimeout(function () { location.replace('/#' + back); }, 1500); }
   if (err || !code) return done(false, err === 'access_denied' ? 'Sign-in was cancelled. Go back to MTreno and try again.' : 'Google did not send a sign-in code (' + (err || 'none') + ').');
   try {
     var c = window.MRR_CONFIG || {};
     var r = await fetch(c.supabaseUrl + '/functions/v1/google-calendar', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: c.supabaseAnonKey, Authorization: 'Bearer ' + c.supabaseAnonKey }, body: JSON.stringify({ action: 'finish', code: code, state: state }) });
     var j = await r.json().catch(function () { return {}; });
-    if (j.ok) { try { localStorage.removeItem('mt_gtok'); } catch (e) {} return done(true, 'MTreno will now stay connected to your Google Calendar on all your devices. Taking you back…'); }
+    if (j.ok) { try { localStorage.removeItem('mt_gtok'); } catch (e) {} return done(true, 'MTreno will stay connected to Google (calendar + alerts) on all your devices. Taking you back…'); }
     done(false, j.error === 'expired' ? 'That sign-in link expired. Go back to MTreno and tap Connect again.' : j.error === 'no_refresh_token' ? 'Google did not give a long-term pass. Open myaccount.google.com/permissions, remove MTreno, then connect again.' : 'Error: ' + (j.error || r.status));
   } catch (e) { done(false, 'Network error. Check your connection and try again.'); }
 })();
