@@ -852,8 +852,18 @@ function jobTodosCard(jobId) {
    Google Calendar (two-way) — browser-only OAuth via Google Identity Services
    ========================================================================= */
 const G = { token: null, exp: 0, client: null, loading: null };
-try { const s = JSON.parse(sessionStorage.getItem('mt_gtok') || 'null'); if (s && s.exp > Date.now() + 60000) { G.token = s.token; G.exp = s.exp; } } catch (e) {}
+try { const s = JSON.parse(localStorage.getItem('mt_gtok') || 'null'); if (s && s.exp > Date.now() + 60000) { G.token = s.token; G.exp = s.exp; } } catch (e) {}
 const gReady = () => G.token && G.exp > Date.now() + 30000;
+/* Google only hands browser apps a 1-hour pass. Once you've connected, renew it quietly on your next tap
+   (no account picker or consent screen) so you don't have to press Connect again. */
+let gRenewAt = 0;
+document.addEventListener('pointerdown', () => {
+  if (!loaded || !set().googleConnected || !gCid() || G.renewing) return;
+  if (G.token && G.exp > Date.now() + 5 * 60000) return;
+  if (Date.now() - gRenewAt < 2 * 60000) return; gRenewAt = Date.now();
+  G.renewing = true; gConnect(true).then(() => { if (location.hash === '#calendar' && typeof calRefresh === 'function') calRefresh(true); }).catch(() => {}).finally(() => { G.renewing = false; });
+}, true);
+setInterval(() => { if (loaded && set().googleConnected && gCid() && !(window.google && google.accounts)) gLoad().catch(() => {}); }, 5000);
 const gCid = () => (set().googleClientId || '').trim();
 function gLoad() { if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve(); if (G.loading) return G.loading;
   G.loading = new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = ok; s.onerror = () => { G.loading = null; no(new Error('Could not load Google sign-in')); }; document.head.appendChild(s); }); return G.loading; }
@@ -863,7 +873,7 @@ async function gConnect(silent) {
   return new Promise((ok, no) => {
     G.client = google.accounts.oauth2.initTokenClient({client_id: gCid(), scope: 'https://www.googleapis.com/auth/calendar.events', hint: (set().googleEmail || set().email || ''),
       callback: r => { if (r.error) return no(new Error(r.error_description || r.error)); G.token = r.access_token; G.exp = Date.now() + (r.expires_in || 3600) * 1000;
-        try { sessionStorage.setItem('mt_gtok', JSON.stringify({token: G.token, exp: G.exp})); } catch (e) {}
+        try { localStorage.setItem('mt_gtok', JSON.stringify({token: G.token, exp: G.exp})); } catch (e) {}
         put('settings', {...set(), googleConnected: true}); ok(); },
       error_callback: e => no(new Error(e && e.type === 'popup_closed' ? 'Google sign-in was closed.' : 'Google sign-in failed.'))});
     G.client.requestAccessToken({prompt: silent ? '' : (set().googleConnected ? 'select_account' : 'select_account consent'), hint: (set().googleEmail || set().email || '')});
@@ -872,7 +882,7 @@ async function gConnect(silent) {
 async function gApi(path, opt = {}) {
   if (!gReady()) throw new Error('not-connected');
   const r = await fetch('https://www.googleapis.com/calendar/v3/' + path, {...opt, headers: {Authorization: 'Bearer ' + G.token, 'Content-Type': 'application/json', ...(opt.headers || {})}});
-  if (r.status === 401) { G.token = null; sessionStorage.removeItem('mt_gtok'); throw new Error('not-connected'); }
+  if (r.status === 401) { G.token = null; localStorage.removeItem('mt_gtok'); throw new Error('not-connected'); }
   if (r.status === 204) return null;
   const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error((j.error && j.error.message) || ('Google Calendar error ' + r.status)); e.status = r.status; throw e; } return j;
 }
@@ -994,7 +1004,7 @@ function gSetupModal() {
     <label for="g_cid">Client ID</label><input id="g_cid" value="${esc(gCid())}" placeholder="1234567890-abc123.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
     <div class="row sec"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="g_save">Save &amp; connect</button></div>`);
   $('#g_save').onclick = async () => { const v = ($('#g_cid').value.match(/[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com/i) || [''])[0]; if (!v) { toast('That doesn’t look like a Google Client ID — copy it again from Google Cloud'); return; }
-    G.token = null; G.exp = 0; try { sessionStorage.removeItem('mt_gtok'); } catch (e) {}
+    G.token = null; G.exp = 0; try { localStorage.removeItem('mt_gtok'); } catch (e) {}
     await put('settings', {...set(), googleClientId: v}); $('#layer').innerHTML = ''; gErr = '';
     try { await gConnect(); toast('Google Calendar connected'); await calRefresh(true); } catch (e) { gErr = e.message; } calendar(); };
 }
