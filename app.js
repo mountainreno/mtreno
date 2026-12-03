@@ -90,11 +90,12 @@ const views = {home, estimates, invoices, customers, settings, workorders};
 function route() {
   if (!loaded) return;
   const h = location.hash.slice(1) || 'home';
-  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + (h.startsWith('j-') ? 'jobs' : h.startsWith('v-i-') ? 'invoices' : h.startsWith('v-') ? 'estimates' : h.startsWith('w-') ? 'workorders' : h.startsWith('e-') || h.startsWith('o-') ? 'estimates' : h.startsWith('i-') ? 'invoices' : h.startsWith('c-') ? 'customers' : h)));
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + (h.startsWith('j-') ? 'jobs' : h.startsWith('v-i-') ? 'invoices' : h.startsWith('v-') ? 'estimates' : h.startsWith('w-') ? 'workorders' : h.startsWith('e-') || h.startsWith('o-') ? 'estimates' : h.startsWith('i-') ? 'invoices' : h.startsWith('c-') ? 'customers' : h.startsWith('k-') ? 'contractors' : h)));
   $('#coName').textContent = set().company || 'Estimates & invoices';
   { const L = $('#hdLogo'), src = set().logo; if (L) { if (src && L.getAttribute('src') !== src) L.src = src; L.hidden = !src; } }
   if (h.startsWith('e-') || h.startsWith('i-') || h.startsWith('o-')) return editor(h);
   if (h.startsWith('c-')) return custEditor(h);
+  if (h.startsWith('k-')) return subEditor(h);
   if (h.startsWith('w-')) return woEditor(h);
   if (h.startsWith('v-')) return previewView(h.slice(2));
   if (h.startsWith('j-')) return jobView(h.slice(2));
@@ -764,7 +765,8 @@ function todos() {
   const jobs = recs('est').filter(e => e.status === 'Approved').map(e => ({id: e.id, e, items: todosFor(e.id), wo: e.woId && S.recs[e.woId]}))
     .filter(j => j.items.some(t => !t.done) || !(j.wo && ['Completed','Closed'].includes(j.wo.status)) || show === 'all' || j.id === sel)
     .sort((a, b) => (b.items.filter(t => !t.done).length - a.items.filter(t => !t.done).length) || (b.e.approved || b.e.date || '').localeCompare(a.e.approved || a.e.date || ''));
-  const side = [{id: '', name: 'General', sub: 'Not tied to a job', items: todosFor('')}, ...jobs.map(j => ({id: j.id, name: custName(j.e.cust) || j.e.no, sub: `${j.e.no} · ${j.e.title || ''}`, items: j.items}))];
+  const custs = recs('cust').map(c => ({id: c.id, name: c.name || 'Customer', sub: 'Customer', items: todosFor(c.id)})).filter(c => c.items.some(t => !t.done) || (show === 'all' && c.items.length) || c.id === sel);
+  const side = [{id: '', name: 'General', sub: 'Not tied to a job', items: todosFor('')}, ...jobs.map(j => ({id: j.id, name: custName(j.e.cust) || j.e.no, sub: `${j.e.no} · ${j.e.title || ''}`, items: j.items})), ...custs];
   const cur = sel === undefined ? null : side.find(x => x.id === sel) || null;
   const openCount = recs('todo').filter(t => !t.done).length;
   const row = x => { const o = x.items.filter(t => !t.done).length, late = x.items.some(t => !t.done && t.due && t.due < today());
@@ -772,7 +774,7 @@ function todos() {
   let main = '<div class="td-empty"><h2>Pick a job</h2><p class="note">Choose a job on the left to see and add its to-dos.</p></div>';
   if (cur) { const it = todosFor(cur.id).filter(t => show === 'all' || !t.done || t.doneAt === today()); const e = cur.id && S.recs[cur.id];
     main = `<div class="row"><button class="btn ghost sm td-back" data-pick="__back">← All jobs</button></div>
-      <div class="row"><div><h2>${esc(cur.name)}</h2><div class="note">${esc(cur.sub)}${e ? ` · <a href="#j-${esc(cur.id)}">Job costs</a> · <a href="#${esc(cur.id)}">Estimate</a>` : ''}</div></div><span class="sp"></span>
+      <div class="row"><div><h2>${esc(cur.name)}</h2><div class="note">${esc(cur.sub)}${e && e.kind === 'est' ? ` · <a href="#j-${esc(cur.id)}">Job costs</a> · <a href="#${esc(cur.id)}">Estimate</a>` : e ? ` · <a href="#${esc(cur.id)}">Customer page</a>` : ''}</div></div><span class="sp"></span>
         <div class="chips">${[['open','Open'],['all','Show done']].map(([k, l]) => `<button class="chip ${show === k ? 'on' : ''}" data-show="${k}">${l}</button>`).join('')}</div></div>
       <form class="row todo-add sec" data-add="${esc(cur.id)}"><input placeholder="Add a task…" aria-label="New task"><input type="date" aria-label="Due date" style="max-width:170px"><button class="btn sm pri">Add</button></form>
       <div class="todo-l sec">${it.map(t => `<div class="todo ${t.done ? 'done' : ''} ${!t.done && t.due && t.due < today() ? 'late' : ''}">
@@ -780,10 +782,28 @@ function todos() {
         <textarea rows="1" data-tx="${esc(t.id)}" aria-label="Task">${esc(t.text)}</textarea>
         <input type="date" data-tdue="${esc(t.id)}" value="${esc(t.due || '')}" aria-label="Due date">
         <button class="btn ghost sm" data-tdel="${esc(t.id)}" aria-label="Delete task">✕</button></div>`).join('') || '<p class="note">No open tasks. Add one above.</p>'}</div>`; }
-  $('#app').innerHTML = `<div class="row"><h1>To-do</h1><span class="sp"></span><span class="note">${openCount} open task${openCount === 1 ? '' : 's'}</span></div>
+  $('#app').innerHTML = `<div class="row"><h1>To-do</h1><span class="sp"></span><span class="note">${openCount} open task${openCount === 1 ? '' : 's'}</span><button class="btn pri" id="tdNew">+ Add to-do</button></div>
     <div class="td-wrap ${cur ? 'picked' : ''}"><div class="card td-side">${side.map(row).join('')}</div><div class="card td-main">${main}</div></div>`;
   document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { window.__todoJob = b.dataset.pick === '__back' ? undefined : b.dataset.pick; todos(); if (window.__todoJob !== undefined) { const f = document.querySelector('.td-main form input'); if (f && innerWidth > 760) f.focus(); scrollTo(0, 0); } });
+  $('#tdNew').onclick = () => newTodoModal(cur ? cur.id : '');
   bindTodos(todos);
+}
+/* Add a to-do and choose which job or customer it belongs to */
+function newTodoModal(pre) {
+  const ests = recs('est').filter(e => e.status === 'Approved').sort((a, b) => (custName(a.cust) || '').localeCompare(custName(b.cust) || ''));
+  const cs = recs('cust').sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  const o = (v, l) => `<option value="${esc(v)}" ${v === pre ? 'selected' : ''}>${esc(l)}</option>`;
+  modal(`<h2>New to-do</h2>
+    <div class="sec"><label for="nt_for">For which project or customer?</label><select id="nt_for">${o('', 'General (not tied to a job)')}
+      ${ests.length ? `<optgroup label="Projects (approved estimates)">${ests.map(e => o(e.id, `${custName(e.cust) || 'Customer'} — ${e.title || e.no} (${e.no})`)).join('')}</optgroup>` : ''}
+      ${cs.length ? `<optgroup label="Customers">${cs.map(c => o(c.id, c.name || 'Customer')).join('')}</optgroup>` : ''}</select></div>
+    <div class="sec"><label for="nt_tx">Task</label><textarea id="nt_tx" rows="2" placeholder="What needs to be done?"></textarea></div>
+    <div class="sec"><label for="nt_due">Due date (optional)</label><input type="date" id="nt_due"></div>
+    <div class="row sec"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="nt_ok">Add to-do</button></div>`);
+  setTimeout(() => $('#nt_tx').focus(), 30);
+  $('#nt_ok').onclick = () => { const tx = $('#nt_tx').value.trim(); if (!tx) { $('#nt_tx').focus(); return; } const job = $('#nt_for').value;
+    put('t-' + uid(), {kind: 'todo', job, text: tx, due: $('#nt_due').value, done: false, created: new Date().toISOString()});
+    $('#layer').innerHTML = ''; window.__todoJob = job; todos(); toast('To-do added'); };
 }
 function bindTodos(redraw) {
   const save = (id, patch) => { const t = {...S.recs[id], ...patch, updated: new Date().toISOString()}; put(id, t); };
@@ -996,7 +1016,7 @@ function jobView(id) {
     <div class="kpi"><small>Collected</small><b>${money(f.paid)}</b><em>${money(Math.max(0, f.contract - f.paid))} still owed</em></div></div>
    <div class="ed"><div>
     <div class="card"><div class="row"><h2>Expenses</h2><span class="sp"></span></div>
-     <form class="exp-add sec" id="xAdd"><div><label for="x_d">Date</label><input type="date" id="x_d" value="${today()}"></div><div><label for="x_v">Paid to</label><input id="x_v" placeholder="Home Depot, Oleg, TV Door & Trim…" list="x_vl"><datalist id="x_vl">${[...new Set(recs('exp').map(x => x.vendor).filter(Boolean))].map(v => `<option value="${esc(v)}">`).join('')}</datalist></div>
+     <form class="exp-add sec" id="xAdd"><div><label for="x_d">Date</label><input type="date" id="x_d" value="${today()}"></div><div><label for="x_v">Paid to</label><input id="x_v" placeholder="Home Depot, Oleg, TV Door & Trim…" list="x_vl"><datalist id="x_vl">${[...new Set([...recs('sub').map(k => k.name), ...recs('exp').map(x => x.vendor)].filter(Boolean))].map(v => `<option value="${esc(v)}">`).join('')}</datalist></div>
       <div><label for="x_c">Category</label><select id="x_c">${EXP_CATS.map(k => `<option>${k}</option>`).join('')}</select></div><div><label for="x_a">Amount</label><input id="x_a" inputmode="decimal" placeholder="0.00"></div>
       <div style="grid-column:1/-1"><label for="x_n">Note (optional)</label><input id="x_n" placeholder="What it was for"></div><div style="grid-column:1/-1"><button class="btn pri">+ Add expense</button></div></form>
      <table class="list sec"><thead><tr><th>Date</th><th>Paid to</th><th class="hm">Category</th><th class="num">Amount</th><th></th></tr></thead><tbody>
@@ -1030,11 +1050,53 @@ async function jobPdf(id) {
 }
 
 /* =========================================================================
+   Contractors / subs — contact + tax info (private; only you can read your records)
+   ========================================================================= */
+let kq = '';
+const taxMask = v => { const d = String(v || '').replace(/\D/g, ''); return d ? '•••' + d.slice(-4) : ''; };
+const subPaid = (k, yr) => recs('exp').filter(x => k.name && (x.vendor || '').trim().toLowerCase() === k.name.trim().toLowerCase() && (!yr || (x.date || '').startsWith(yr))).reduce((a, x) => a + (+x.amount || 0), 0);
+function contractors() {
+  const yr = today().slice(0, 4);
+  const a = recs('sub').sort((x, y) => (x.name || '').localeCompare(y.name || '')).filter(k => !kq || [k.name, k.company, k.trade, k.phone, k.email, k.addr].join(' ').toLowerCase().includes(kq.toLowerCase()));
+  $('#app').innerHTML = `<div class="row"><h1>Contractors</h1><span class="sp"></span><button class="btn pri" id="newK">+ Add contractor</button></div>
+  <div class="row sec"><input id="kq" placeholder="Search name, trade, phone" value="${esc(kq)}" style="max-width:360px"><span class="note">${recs('sub').length} contractors</span></div>
+  <div class="card sec">${a.length ? `<table class="list"><thead><tr><th>Name</th><th class="hm">Trade</th><th class="hm">Phone</th><th class="hm">Tax ID</th><th class="num">Paid ${yr}</th></tr></thead><tbody>${a.map(k => `<tr class="click" data-go="#${esc(k.id)}"><td><b>${esc(k.name)}</b>${k.company ? `<div class="note">${esc(k.company)}</div>` : ''}</td><td class="hm">${esc(k.trade || '')}</td><td class="hm">${esc(k.phone || '')}</td><td class="hm">${k.tin ? `${esc(k.tinType || 'EIN')} ${esc(taxMask(k.tin))}` : '<span class="note">Missing</span>'}</td><td class="num">${money(subPaid(k, yr))}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No contractors yet. Add your subs, helpers and trades here.</div>'}</div>`;
+  const qi = $('#kq'); qi.oninput = () => { kq = qi.value; clearTimeout(qi.t); qi.t = setTimeout(() => { contractors(); const n = $('#kq'); n.focus(); n.setSelectionRange(kq.length, kq.length); }, 250); };
+  bindRows(); $('#newK').onclick = () => { const id = 'k-' + uid(); put(id, {kind: 'sub', name: '', created: today()}); location.hash = id; };
+}
+function subEditor(h) {
+  const k = S.recs[h]; if (!k) { location.hash = 'contractors'; return; }
+  const yr = today().slice(0, 4), xs = recs('exp').filter(x => k.name && (x.vendor || '').trim().toLowerCase() === k.name.trim().toLowerCase()).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const f = (key, l, t = 'text', ph = '') => `<div><label for="k_${key}">${l}</label><input id="k_${key}" type="${t}" data-k="${key}" value="${esc(k[key] || '')}" placeholder="${esc(ph)}"></div>`;
+  $('#app').innerHTML = `<div class="row"><a class="btn ghost" href="#contractors">← Contractors</a></div>
+  <div class="card sec"><h2>Contractor</h2><div class="grid2 sec">
+    ${f('name', 'Name', 'text', 'Full name')}${f('company', 'Business name (if any)')}${f('trade', 'Trade', 'text', 'Tile, drywall, plumbing…')}${f('phone', 'Phone', 'tel')}${f('email', 'Email', 'email')}${f('addr', 'Address', 'text', 'Street, city, state, ZIP')}
+  </div></div>
+  <div class="card sec"><h2>Tax info</h2><p class="note">For 1099s. Only you can see this. It never shows on estimates, invoices or anything sent to customers.</p><div class="grid2 sec">
+    <div><label for="k_tinType">Tax ID type</label><select id="k_tinType" data-k="tinType">${['EIN', 'SSN'].map(t => `<option ${(k.tinType || 'EIN') === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    <div><label for="k_tin">EIN or Social Security number</label><div class="row" style="gap:6px;flex-wrap:nowrap"><input id="k_tin" type="password" data-k="tin" value="${esc(k.tin || '')}" autocomplete="off" inputmode="numeric" placeholder="${(k.tinType || 'EIN') === 'SSN' ? '123-45-6789' : '12-3456789'}"><button class="btn sm" id="k_show" type="button">Show</button></div></div>
+    <div><label for="k_w9">W-9 on file</label><select id="k_w9" data-k="w9">${['', 'Yes', 'No'].map(t => `<option value="${t}" ${(k.w9 || '') === t ? 'selected' : ''}>${t || '—'}</option>`).join('')}</select></div>
+  </div></div>
+  <div class="card sec"><label for="k_notes">Notes</label><textarea id="k_notes" data-k="notes">${esc(k.notes || '')}</textarea>
+  <div class="row sec"><span class="note" id="ks">Changes save automatically</span><span class="sp"></span>${k.phone ? `<a class="btn" href="tel:${esc(k.phone.replace(/[^0-9+]/g, ''))}">Call</a>` : ''}<button class="btn" id="kdel">Delete</button></div></div>
+  <div class="card sec"><div class="row"><h2>Payments from job costs</h2><span class="sp"></span><span class="note">${yr}: <b>${money(subPaid(k, yr))}</b> · All time: <b>${money(subPaid(k))}</b></span></div>
+    <p class="note">Expenses in Job costs where "Paid to" matches this name.</p>
+    ${xs.length ? `<table class="list"><thead><tr><th>Date</th><th>Job</th><th class="hm">Category</th><th class="num">Amount</th></tr></thead><tbody>${xs.map(x => `<tr class="click" data-go="#j-${esc(x.job)}"><td>${esc(fmtD(x.date))}</td><td>${esc(S.recs[x.job] ? jobLabel(x.job) : '—')}</td><td class="hm">${esc(x.cat || '')}</td><td class="num">${money(x.amount)}</td></tr>`).join('')}</tbody></table>` : '<p class="note">No payments logged to this name yet.</p>'}</div>`;
+  bindRows(); fitAll();
+  if (!k.name) $('#k_name').focus();
+  $('#k_show').onclick = () => { const i = $('#k_tin'), sh = i.type === 'password'; i.type = sh ? 'text' : 'password'; $('#k_show').textContent = sh ? 'Hide' : 'Show'; };
+  $('#k_tinType').addEventListener('change', () => { $('#k_tin').placeholder = $('#k_tinType').value === 'SSN' ? '123-45-6789' : '12-3456789'; });
+  document.querySelectorAll('[data-k]').forEach(i => i[i.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => { clearTimeout(i.t); i.t = setTimeout(() => { const n = {...S.recs[h]}; document.querySelectorAll('[data-k]').forEach(x => n[x.dataset.k] = x.value); put(h, n); $('#ks').textContent = 'Saved'; }, i.tagName === 'SELECT' ? 0 : 700); });
+  $('#kdel').onclick = () => ask('Delete this contractor? Their expenses in Job costs stay.', () => { put(h, null); location.hash = 'contractors'; });
+}
+
+/* =========================================================================
    Wire into the app
    ========================================================================= */
 views.calendar = () => { calendar(); calRefresh(); };
 views.todos = todos;
 views.jobs = jobs;
+views.contractors = contractors;
 
 boot();
 }
