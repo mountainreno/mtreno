@@ -783,7 +783,7 @@ function todos() {
         <input type="date" data-tdue="${esc(t.id)}" value="${esc(t.due || '')}" aria-label="Due date">
         <button class="btn ghost sm" data-tdel="${esc(t.id)}" aria-label="Delete task">✕</button></div>`).join('') || '<p class="note">No open tasks. Add one above.</p>'}</div>`; }
   $('#app').innerHTML = `<div class="row"><h1>To-do</h1><span class="sp"></span><span class="note">${openCount} open task${openCount === 1 ? '' : 's'}</span><button class="btn pri" id="tdNew">+ Add to-do</button></div>
-    <div class="td-wrap ${cur ? 'picked' : ''}"><div class="card td-side">${side.map(row).join('')}</div><div class="card td-main">${main}</div></div>`;
+    <div class="td-wrap ${cur ? 'picked' : ''}"><div class="card td-side">${row(side[0])}${jobs.length ? `<div class="td-h">Projects</div>${side.slice(1, 1 + jobs.length).map(row).join('')}` : ''}${custs.length ? `<div class="td-h">Customers</div>${side.slice(1 + jobs.length).map(row).join('')}` : ''}</div><div class="card td-main">${main}</div></div>`;
   document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { window.__todoJob = b.dataset.pick === '__back' ? undefined : b.dataset.pick; todos(); if (window.__todoJob !== undefined) { const f = document.querySelector('.td-main form input'); if (f && innerWidth > 760) f.focus(); scrollTo(0, 0); } });
   $('#tdNew').onclick = () => newTodoModal(cur ? cur.id : '');
   bindTodos(todos);
@@ -1054,23 +1054,27 @@ async function jobPdf(id) {
    ========================================================================= */
 let kq = '';
 const taxMask = v => { const d = String(v || '').replace(/\D/g, ''); return d ? '•••' + d.slice(-4) : ''; };
-const subPaid = (k, yr) => recs('exp').filter(x => k.name && (x.vendor || '').trim().toLowerCase() === k.name.trim().toLowerCase() && (!yr || (x.date || '').startsWith(yr))).reduce((a, x) => a + (+x.amount || 0), 0);
+const subPays = k => recs('exp').filter(x => x.sub === k.id || (!x.sub && k.name && (x.vendor || '').trim().toLowerCase() === k.name.trim().toLowerCase())).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created || '').localeCompare(a.created || ''));
+const subPaid = (k, yr) => subPays(k).filter(x => !yr || (x.date || '').startsWith(yr)).reduce((a, x) => a + (+x.amount || 0), 0);
+const payYears = list => [...new Set([today().slice(0, 4), ...list.map(x => (x.date || '').slice(0, 4)).filter(Boolean)])].sort().reverse();
 function contractors() {
-  const yr = today().slice(0, 4);
+  const yrs = payYears(recs('sub').flatMap(subPays)), yr = window.__kYr && yrs.includes(window.__kYr) ? window.__kYr : yrs[0];
   const a = recs('sub').sort((x, y) => (x.name || '').localeCompare(y.name || '')).filter(k => !kq || [k.name, k.company, k.trade, k.phone, k.email, k.addr].join(' ').toLowerCase().includes(kq.toLowerCase()));
   $('#app').innerHTML = `<div class="row"><h1>Contractors</h1><span class="sp"></span><button class="btn pri" id="newK">+ Add contractor</button></div>
-  <div class="row sec"><input id="kq" placeholder="Search name, trade, phone" value="${esc(kq)}" style="max-width:360px"><span class="note">${recs('sub').length} contractors</span></div>
+  <div class="row sec"><input id="kq" placeholder="Search name, trade, phone" value="${esc(kq)}" style="max-width:360px"><span class="note">${recs('sub').length} contractors</span><span class="sp"></span><label for="kYr" class="note">Totals for</label><select id="kYr" class="sortsel" style="width:auto;max-width:120px">${yrs.map(y => `<option ${y === yr ? 'selected' : ''}>${y}</option>`).join('')}</select><span class="note">Total paid: <b>${money(recs('sub').reduce((a, k) => a + subPaid(k, yr), 0))}</b></span></div>
   <div class="card sec">${a.length ? `<table class="list"><thead><tr><th>Name</th><th class="hm">Trade</th><th class="hm">Phone</th><th class="hm">Tax ID</th><th class="num">Paid ${yr}</th></tr></thead><tbody>${a.map(k => `<tr class="click" data-go="#${esc(k.id)}"><td><b>${esc(k.name)}</b>${k.company ? `<div class="note">${esc(k.company)}</div>` : ''}</td><td class="hm">${esc(k.trade || '')}</td><td class="hm">${esc(k.phone || '')}</td><td class="hm">${k.tin ? `${esc(k.tinType || 'EIN')} ${esc(taxMask(k.tin))}` : '<span class="note">Missing</span>'}</td><td class="num">${money(subPaid(k, yr))}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No contractors yet. Add your subs, helpers and trades here.</div>'}</div>`;
   const qi = $('#kq'); qi.oninput = () => { kq = qi.value; clearTimeout(qi.t); qi.t = setTimeout(() => { contractors(); const n = $('#kq'); n.focus(); n.setSelectionRange(kq.length, kq.length); }, 250); };
+  $('#kYr').onchange = () => { window.__kYr = $('#kYr').value; contractors(); };
   bindRows(); $('#newK').onclick = () => { const id = 'k-' + uid(); put(id, {kind: 'sub', name: '', created: today()}); location.hash = id; };
 }
 function subEditor(h) {
-  const k = S.recs[h]; if (!k) { location.hash = 'contractors'; return; }
-  const yr = today().slice(0, 4), xs = recs('exp').filter(x => k.name && (x.vendor || '').trim().toLowerCase() === k.name.trim().toLowerCase()).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const k = S.recs[h] && {...S.recs[h], id: h}; if (!k) { location.hash = 'contractors'; return; }
+  const all = subPays(k), yrs = payYears(all), yr = window.__kYr && yrs.includes(window.__kYr) ? window.__kYr : yrs[0], xs = all.filter(x => (x.date || '').startsWith(yr));
+  const jobsOpt = recs('est').filter(e => e.status === 'Approved').sort((a, b) => (custName(a.cust) || '').localeCompare(custName(b.cust) || ''));
   const f = (key, l, t = 'text', ph = '') => `<div><label for="k_${key}">${l}</label><input id="k_${key}" type="${t}" data-k="${key}" value="${esc(k[key] || '')}" placeholder="${esc(ph)}"></div>`;
   $('#app').innerHTML = `<div class="row"><a class="btn ghost" href="#contractors">← Contractors</a></div>
   <div class="card sec"><h2>Contractor</h2><div class="grid2 sec">
-    ${f('name', 'Name', 'text', 'Full name')}${f('company', 'Business name (if any)')}${f('trade', 'Trade', 'text', 'Tile, drywall, plumbing…')}${f('phone', 'Phone', 'tel')}${f('email', 'Email', 'email')}${f('addr', 'Address', 'text', 'Street, city, state, ZIP')}
+    ${f('name', 'Name', 'text', 'Full name')}${f('company', 'Business name')}${f('trade', 'Trade', 'text', 'Tile, drywall, plumbing…')}${f('phone', 'Phone', 'tel')}${f('email', 'Email', 'email')}${f('addr', 'Address', 'text', 'Street, city, state, ZIP')}
   </div></div>
   <div class="card sec"><h2>Tax info</h2><p class="note">For 1099s. Only you can see this. It never shows on estimates, invoices or anything sent to customers.</p><div class="grid2 sec">
     <div><label for="k_tinType">Tax ID type</label><select id="k_tinType" data-k="tinType">${['EIN', 'SSN'].map(t => `<option ${(k.tinType || 'EIN') === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
@@ -1079,14 +1083,25 @@ function subEditor(h) {
   </div></div>
   <div class="card sec"><label for="k_notes">Notes</label><textarea id="k_notes" data-k="notes">${esc(k.notes || '')}</textarea>
   <div class="row sec"><span class="note" id="ks">Changes save automatically</span><span class="sp"></span>${k.phone ? `<a class="btn" href="tel:${esc(k.phone.replace(/[^0-9+]/g, ''))}">Call</a>` : ''}<button class="btn" id="kdel">Delete</button></div></div>
-  <div class="card sec"><div class="row"><h2>Payments from job costs</h2><span class="sp"></span><span class="note">${yr}: <b>${money(subPaid(k, yr))}</b> · All time: <b>${money(subPaid(k))}</b></span></div>
-    <p class="note">Expenses in Job costs where "Paid to" matches this name.</p>
-    ${xs.length ? `<table class="list"><thead><tr><th>Date</th><th>Job</th><th class="hm">Category</th><th class="num">Amount</th></tr></thead><tbody>${xs.map(x => `<tr class="click" data-go="#j-${esc(x.job)}"><td>${esc(fmtD(x.date))}</td><td>${esc(S.recs[x.job] ? jobLabel(x.job) : '—')}</td><td class="hm">${esc(x.cat || '')}</td><td class="num">${money(x.amount)}</td></tr>`).join('')}</tbody></table>` : '<p class="note">No payments logged to this name yet.</p>'}</div>`;
+  <div class="card sec" id="kpay"><div class="row"><h2>Payments</h2><span class="sp"></span><label for="kpYr" class="note">Year</label><select id="kpYr" class="sortsel" style="width:auto;max-width:120px">${yrs.map(y => `<option ${y === yr ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
+    <div class="kp-tot sec"><div><span class="note">Paid in ${yr}</span><b>${money(subPaid(k, yr))}</b></div><div><span class="note">All time</span><b>${money(subPaid(k))}</b></div><div><span class="note">Payments in ${yr}</span><b>${xs.length}</b></div></div>
+    <form class="exp-add sec" id="kpAdd"><div><label for="kp_d">Date paid</label><input type="date" id="kp_d" value="${today()}"></div><div><label for="kp_a">Amount</label><input id="kp_a" inputmode="decimal" placeholder="0.00"></div>
+      <div><label for="kp_m">Paid by</label><select id="kp_m">${['Check', 'Cash', 'Zelle', 'Venmo', 'Bank transfer', 'Card', 'Other'].map(m => `<option>${m}</option>`).join('')}</select></div>
+      <div><label for="kp_j">Job (optional)</label><select id="kp_j"><option value="">No job</option>${jobsOpt.map(e => `<option value="${esc(e.id)}">${esc(`${custName(e.cust) || 'Customer'} — ${e.title || e.no}`)}</option>`).join('')}</select></div>
+      <div><label for="kp_n">Note</label><input id="kp_n" placeholder="Check #, what it was for…"></div><div class="x-go"><button class="btn pri">+ Add payment</button></div></form>
+    <p class="note sec">Payments you add here with a job also show in that job's Job costs. Expenses in Job costs paid to "${esc(k.name || 'this name')}" show here too.</p>
+    ${xs.length ? `<table class="list sec"><thead><tr><th>Date</th><th>Job</th><th class="hm">Paid by</th><th class="hm">Note</th><th class="num">Amount</th><th></th></tr></thead><tbody>${xs.map(x => `<tr><td>${esc(fmtD(x.date))}</td><td>${x.job && S.recs[x.job] ? `<a href="#j-${esc(x.job)}">${esc(jobLabel(x.job))}</a>` : '—'}</td><td class="hm">${esc(x.method || '')}</td><td class="hm">${esc((x.note || '').replace(/\s*Imported from Work folder spreadsheet\.?/, ''))}</td><td class="num">${money(x.amount)}</td><td class="x"><button class="btn ghost sm" data-kpdel="${esc(x.id)}" aria-label="Delete payment">✕</button></td></tr>`).join('')}</tbody><tfoot><tr><td colspan="4"><b>Total ${yr}</b></td><td class="num"><b>${money(subPaid(k, yr))}</b></td><td></td></tr></tfoot></table>` : `<p class="note sec">No payments in ${yr} yet.</p>`}</div>`;
   bindRows(); fitAll();
   if (!k.name) $('#k_name').focus();
   $('#k_show').onclick = () => { const i = $('#k_tin'), sh = i.type === 'password'; i.type = sh ? 'text' : 'password'; $('#k_show').textContent = sh ? 'Hide' : 'Show'; };
   $('#k_tinType').addEventListener('change', () => { $('#k_tin').placeholder = $('#k_tinType').value === 'SSN' ? '123-45-6789' : '12-3456789'; });
   document.querySelectorAll('[data-k]').forEach(i => i[i.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => { clearTimeout(i.t); i.t = setTimeout(() => { const n = {...S.recs[h]}; document.querySelectorAll('[data-k]').forEach(x => n[x.dataset.k] = x.value); put(h, n); $('#ks').textContent = 'Saved'; }, i.tagName === 'SELECT' ? 0 : 700); });
+  $('#kpYr').onchange = () => { window.__kYr = $('#kpYr').value; subEditor(h); };
+  $('#kpAdd').onsubmit = e => { e.preventDefault(); const a = parseFloat(($('#kp_a').value || '').replace(/[$,]/g, '')); if (!(a > 0)) { $('#kp_a').focus(); return; }
+    const kk = S.recs[h], d = $('#kp_d').value || today();
+    put('x-' + uid(), {kind: 'exp', sub: h, job: $('#kp_j').value, date: d, vendor: kk.name || kk.company || 'Contractor', cat: 'Subcontractor / labor', amount: Math.round(a * 100) / 100, method: $('#kp_m').value, note: $('#kp_n').value.trim(), created: new Date().toISOString()});
+    window.__kYr = d.slice(0, 4); subEditor(h); toast('Payment added'); setTimeout(() => { const c = $('#kpay'); if (c) c.scrollIntoView({block: 'start'}); }, 30); };
+  document.querySelectorAll('[data-kpdel]').forEach(b => b.onclick = () => ask('Delete this payment? It is also removed from Job costs if it was linked to a job.', () => { put(b.dataset.kpdel, null); $('#layer').innerHTML = ''; subEditor(h); }));
   $('#kdel').onclick = () => ask('Delete this contractor? Their expenses in Job costs stay.', () => { put(h, null); location.hash = 'contractors'; });
 }
 

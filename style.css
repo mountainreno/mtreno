@@ -304,3 +304,11 @@ nav a.on{background:transparent;color:var(--acc);box-shadow:none;border-bottom-c
 .sortsel{display:inline-flex;align-items:center;gap:8px;margin:0 10px 0 0;font-size:13px;color:var(--mute);font-weight:600;white-space:nowrap}
 .sortsel select{width:auto;min-height:40px;padding:6px 10px;font-size:14px}
 @media(max-width:600px){.sortsel{margin:6px 0}}
+
+/* to-do group headings + contractor payments */
+.td-h{font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#64748b);padding:12px 12px 4px}
+.kp-tot{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.kp-tot>div{background:#f4f6fb;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.kp-tot b{font-size:1.25rem}
+#kpAdd{grid-template-columns:150px 120px 140px 1fr 1fr auto}
+@media(max-width:760px){#kpAdd{grid-template-columns:1fr 1fr}.kp-tot{grid-template-columns:1fr 1fr}}
