@@ -10,7 +10,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=34">
+<link rel="stylesheet" href="style.css?v=35">
 <style>
 main{max-width:860px}
 .hd{display:flex;gap:14px;align-items:center}
@@ -26,8 +26,8 @@ header.co{background:#fff;color:#14202e;border-bottom:4px solid var(--navy)}
 <header class="co" style="padding-bottom:16px"><div class="hd" id="hd"><b style="font-family:Archivo;font-size:18px"></b></div></header>
 <main id="app"><div class="empty">Loading…</div></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=34"></script>
-<script src="common.js?v=34"></script>
+<script src="config.js?v=35"></script>
+<script src="common.js?v=35"></script>
 <script>
 {
 const {esc, money, num, fmtD, calc, custLines} = window.MRR;
@@ -42,6 +42,9 @@ async function go() {
   const {data, error} = await sb.rpc('get_public_estimate', {t});
   if (error) return fail('We couldn’t load this page right now.');
   if (!data) return fail('This link is no longer active.');
+  // tell the contractor the customer opened it (skipped on the contractor's own signed-in device)
+  try { const own = Object.keys(localStorage).some(k => /^sb-.*-auth-token$/.test(k));
+    if (!own && !data.estimate.viewedAt) fetch(cfg.supabaseUrl + '/functions/v1/notify', {method: 'POST', keepalive: true, headers: {'Content-Type': 'application/json', apikey: cfg.supabaseAnonKey, Authorization: 'Bearer ' + cfg.supabaseAnonKey}, body: JSON.stringify({t, action: 'viewed'})}).catch(() => {}); } catch (x) {}
   const e = data.estimate, co = data.company || {}, c = calc(e), lines = custLines(e), isCO = e.kind === 'co', isInv = e.kind === 'inv', par = data.parent || {}, prior = (data.priorChanges || []).reduce((a, x) => a + calc(x).total, 0), orig = isCO ? calc(par).total : 0, word = isCO ? 'change order' : 'estimate';
   document.title = `${e.no} · ${co.company || 'Estimate'}`;
   if (isInv) return invoice(data, e, co, c);

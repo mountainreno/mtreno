@@ -1,4 +1,5 @@
-// MTreno — emails and texts you when a customer approves or declines an estimate or change order.
+// MTreno — emails you when a customer first opens an estimate, change order or invoice link,
+// and emails + texts you when they approve or decline an estimate or change order.
 // Called by approve.html right after the customer signs (body: {t: <link token>}), and by the app's
 // Settings → "Send me a test alert" (body: {action: 'test'}, signed in).
 // Sends through your connected Google account (Gmail API, send-only permission) using the refresh token
@@ -48,6 +49,26 @@ Deno.serve(async (req) => {
     subject = 'MTreno test alert';
     body = 'This is a test. When a customer approves or declines an estimate or change order, you will get an alert like this one.\n\n' + APP;
     sms = 'MTreno test alert: approvals will show up here.';
+  } else if (action === 'viewed') {
+    if (typeof t !== 'string' || t.length < 20) return json({ error: 'bad_link' }, 400);
+    const { data: rows } = await admin.from('records').select('owner, id, kind, data').in('kind', ['est', 'co', 'inv']).eq('data->>token', t).limit(1);
+    const rec = rows && rows[0];
+    if (!rec) return json({ error: 'not_found' }, 404);
+    const d = rec.data || {};
+    if (d.viewedAt) return json({ ok: true, skipped: 'already_viewed' });
+    if (rec.kind !== 'inv' && !['Draft', 'Sent'].includes(d.status)) return json({ ok: true, skipped: 'already_answered' });
+    const { data: claimed } = await admin.from('records').update({ data: { ...d, viewedAt: new Date().toISOString() } })
+      .eq('owner', rec.owner).eq('id', rec.id).is('data->>viewedAt', null).select('id');
+    if (!claimed || !claimed.length) return json({ ok: true, skipped: 'already_viewed' });
+    owner = rec.owner;
+    const { data: cu } = await admin.from('records').select('data').eq('owner', owner).eq('id', d.cust || '').maybeSingle();
+    const who = (cu && cu.data && cu.data.name) || 'Your customer';
+    const word = rec.kind === 'co' ? 'change order' : rec.kind === 'inv' ? 'invoice' : 'estimate';
+    const when = new Date().toLocaleString('en-US', { timeZone: 'America/Denver', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    subject = `👀 ${who} opened ${word} ${d.no} · ${money(total(d))}`;
+    body = `${who} opened ${word} ${d.no}${d.title ? ' (' + d.title + ')' : ''} on ${when} (Mountain time).` +
+      (rec.kind === 'inv' ? '' : ' They haven\'t signed yet — you\'ll get another email when they do.') + `\n\nOpen it in MTreno: ${APP}#${rec.id}`;
+    sms = ''; // views are email-only
   } else {
     if (typeof t !== 'string' || t.length < 20) return json({ error: 'bad_link' }, 400);
     const { data: rows } = await admin.from('records').select('owner, id, kind, data').in('kind', ['est', 'co']).eq('data->>token', t).limit(1);
@@ -73,7 +94,7 @@ Deno.serve(async (req) => {
 
   const { data: st } = await admin.from('records').select('data').eq('owner', owner).eq('id', 'settings').maybeSingle();
   const s = (st && st.data) || {};
-  const email = String(s.notifyEmail || s.email || '').trim(), text = String(s.notifySms || '').trim();
+  const email = String(s.notifyEmail || s.email || '').trim(), text = sms ? String(s.notifySms || '').trim() : '';
   if (!email && !text) return json({ error: 'no_address' }, 400);
 
   const { data: tok } = await admin.from('google_tokens').select('refresh_token').eq('owner', owner).maybeSingle();
