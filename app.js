@@ -650,6 +650,16 @@ function settings() {
   const sv = () => { const n = {...set()}; document.querySelectorAll('[data-s]').forEach(x => n[x.dataset.s] = x.value); n.notifySms = smsAddr(n.notifyPhone, n.notifyCarrier); put('settings', n); toast('Settings saved');
     $('#ncNote').innerHTML = n.notifyCarrier === 'att' ? 'AT&amp;T no longer delivers email-to-text messages. You’ll still get the email alert.' : ''; };
   $('#s_nc').onchange = sv;
+  // Show whether Google is connected and allowed to send alert emails
+  (async () => { const st = $('#nSt'), gb = $('#gMail'); if (!st) return; st.textContent = 'Checking Google connection…';
+    let ok = false; try { ok = await gEnsure(); } catch (e) {}
+    if (!$('#nSt')) return;
+    if (!ok) { st.innerHTML = '<b style="color:var(--bad)">Google not connected</b> — tap “Turn on alerts”.'; gb.textContent = 'Turn on alerts (connect Google)'; return; }
+    let sc = ''; try { const r = await fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(G.token)); sc = (await r.json()).scope || ''; } catch (e) {}
+    if (!$('#nSt')) return;
+    if (/gmail\.send/.test(sc)) { st.innerHTML = '<b style="color:var(--ok, #1a7f37)">✓ Google connected — alerts are on</b>'; gb.textContent = 'Reconnect Google'; gb.classList.add('ghost'); }
+    else if (sc) { st.innerHTML = '<b style="color:var(--bad)">Connected, but email permission is missing</b> — tap “Turn on alerts” and check every box.'; gb.textContent = 'Turn on alerts (allow email)'; gb.classList.add('pri'); }
+    else st.textContent = 'Google connected ✓'; })();
   $('#gMail').onclick = async () => { if (!gCid()) { toast('Set up Google first: Calendar → Connect Google'); return; }
     try { const m = await gConnectServer(true, 'settings'); if (m === 'unavailable') toast('The Google helper isn’t installed on the server yet'); } catch (e) { toast(e.message); } };
   $('#nTest').onclick = async () => { const b = $('#nTest'); b.disabled = true; $('#nSt').textContent = 'Sending…';
