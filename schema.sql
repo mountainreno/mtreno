@@ -15,6 +15,7 @@ create index if not exists records_token_idx2 on public.records ((data->>'token'
 
 alter table public.records enable row level security;
 grant select, insert, update, delete on table public.records to authenticated;
+grant select, update on table public.records to service_role;  -- alerts function (super-handler) reads settings and marks viewed/notified
 
 drop policy if exists "own rows" on public.records;
 create policy "own rows" on public.records
