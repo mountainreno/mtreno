@@ -899,7 +899,7 @@ async function gEnsure() {
 async function gConnectServer(force, back) {
   const probe = await gFn({action: 'token'});
   if (probe.data && !force) { gSetTok(probe.data); put('settings', {...set(), gServer: true, googleConnected: true}); return 'done'; }
-  if (probe.err !== 'not_connected') return 'unavailable'; // helper not installed -> old 1-hour sign-in
+  if (!probe.data && probe.err !== 'not_connected') return 'unavailable'; // helper not installed -> old 1-hour sign-in
   const st = await gFn({action: 'start'}); if (!st.data || !st.data.state) throw new Error('Could not start the Google connection (' + (st.err || 'unknown') + '). Try again in a minute.');
   const q = new URLSearchParams({client_id: gCid(), redirect_uri: 'https://estimates.mountainrenovationandrepair.com/oauth.html', response_type: 'code', scope: G_SCOPE, access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state: st.data.state, login_hint: set().googleEmail || set().email || ''});
   put('settings', {...set(), gServer: true, googleConnected: true});
