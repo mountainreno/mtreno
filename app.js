@@ -641,7 +641,7 @@ function settings() {
   <div class="sec"><label for="s_terms">Custom terms (used when “Custom” is chosen)</label><textarea id="s_terms" data-s="terms">${esc(s.terms)}</textarea></div>
   <div class="sec"><label for="s_pay">How to pay (printed on invoices)</label><textarea id="s_pay" data-s="payInfo" placeholder="For example: Zelle to (208) 929-8377, or check payable to Mountain Renovation and Repair">${esc(s.payInfo)}</textarea></div></div>
   <div class="card sec"><h2>Alerts when a customer responds</h2><p class="note">MTreno emails and texts you the moment a customer approves (or declines) an estimate or change order. It sends from your connected Google account.</p>
-   <div class="grid3 sec">${f('notifyEmail','Email alerts to','email','placeholder="' + esc(s.email || '') + '"')}${f('notifyPhone','Text alerts to (cell #)','tel')}
+   <div class="grid3 sec">${f('notifyEmail','Email alerts to','email','placeholder="' + esc(s.email || me?.email || '') + '"')}${f('notifyPhone','Text alerts to (cell #)','tel')}
     <div><label for="s_nc">Cell carrier</label><select id="s_nc" data-s="notifyCarrier"><option value="">— Choose —</option>${CARRIERS.map(([k, l]) => `<option value="${k}" ${s.notifyCarrier === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div></div>
    <p class="note" id="ncNote">${s.notifyCarrier === 'att' ? 'AT&amp;T no longer delivers email-to-text messages. You’ll still get the email alert.' : ''}</p>
    <div class="row sec" style="flex-wrap:wrap"><button class="btn" id="gMail">${s.gMail ? 'Reconnect Google' : 'Turn on alerts (connect Google)'}</button><button class="btn" id="nTest">Send me a test alert</button><span class="note" id="nSt">${s.gMail ? 'Google is connected for alerts ✓' : ''}</span></div></div>
@@ -663,6 +663,7 @@ function settings() {
   $('#gMail').onclick = async () => { if (!gCid()) { toast('Set up Google first: Calendar → Connect Google'); return; }
     try { const m = await gConnectServer(true, 'settings'); if (m === 'unavailable') toast('The Google helper isn’t installed on the server yet'); } catch (e) { toast(e.message); } };
   $('#nTest').onclick = async () => { const b = $('#nTest'); b.disabled = true; $('#nSt').textContent = 'Sending…';
+    if (!String(set().notifyEmail || '').trim() && !String(set().email || '').trim() && me?.email) { await put('settings', {...set(), notifyEmail: me.email}); $('#s_notifyEmail').value = me.email; }
     let r = {}; try { const {data, error} = await sb.functions.invoke('super-handler', {body: {action: 'test'}}); if (error) { try { r = await error.context.json(); } catch (e) { r = {error: 'not_installed'}; } } else r = data || {}; } catch (e) { r = {error: 'failed'}; }
     b.disabled = false;
     if (r.ok) { $('#nSt').textContent = 'Test sent to ' + r.sentTo.join(' and ') + ' ✓'; put('settings', {...set(), gMail: true}); }
