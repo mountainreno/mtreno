@@ -323,7 +323,7 @@ main{max-width:1640px}
 .items th:nth-child(3),.items td:nth-child(3){width:78px}
 .items th:nth-child(4),.items td:nth-child(4){width:92px}
 .items th:nth-child(5),.items td:nth-child(5){width:104px}
-.items th:nth-child(6),.items td:nth-child(6){width:118px;text-align:right}
+.items th:nth-child(6),.items td:nth-child(6){width:132px;text-align:right}
 .items th:nth-child(7),.items td:nth-child(7){width:40px}
 .items td.d{width:auto}
 .items td input,.items td select{width:100%!important;min-width:0!important;box-sizing:border-box}
@@ -352,3 +352,9 @@ main{max-width:1640px}
  .items tr:not(.det-row) td:nth-child(6){grid-column:3/6;grid-row:3;align-self:center;text-align:right!important;font-weight:700;font-size:16px}
 }
 .items td input[data-k="rate"]{width:100%!important}
+/* editable line total */
+.items td.amt{white-space:nowrap}
+.items input.amt-in{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.items td.amt{position:relative}
+.items td.amt::before{content:"$";position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted,#64748b);font-weight:600;pointer-events:none}
+@media(max-width:600px){.items td.amt::before{left:10px}}

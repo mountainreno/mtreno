@@ -24,6 +24,7 @@ const CARRIERS = [['verizon','Verizon','vtext.com'],['tmobile','T-Mobile','tmoma
 const smsAddr = (ph, k) => { const d = String(ph || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''), c = CARRIERS.find(x => x[0] === k); return d.length === 10 && c && c[2] ? d + '@' + c[2] : ''; };
 
 /* ---------- data ---------- */
+const amtStr = v => (Math.round(v * 100) / 100).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 async function load() {
   $('#sync').textContent = 'Syncing…';
   const {data, error} = await sb.from('records').select('id,kind,data');
@@ -598,13 +599,21 @@ function editor(h) {
      <td><input data-i="${i}" data-k="qty" inputmode="decimal" value="${esc(it.qty)}" aria-label="Quantity" style="width:72px"></td>
      <td><input data-i="${i}" data-k="unit" value="${esc(it.unit)}" aria-label="Unit" style="width:64px"></td>
      <td><input data-i="${i}" data-k="rate" inputmode="decimal" value="${esc(it.rate)}" aria-label="Rate" style="width:96px"></td>
-     <td class="num amt" id="a${i}">${money(num(it.qty) * num(it.rate))}</td>
+     <td class="num amt"><input class="amt-in" id="a${i}" data-amt="${i}" inputmode="decimal" value="${amtStr(num(it.qty) * num(it.rate))}" aria-label="Amount" title="Type a total — the rate is worked out for you"></td>
      <td class="x"><button class="btn ghost sm" data-rm="${i}" aria-label="Remove line">✕</button></td></tr>
      <tr class="det-row"><td colspan="7"><textarea class="det" data-i="${i}" data-k="notes" placeholder="Description — one per line, e.g. Remove old shower / Clean floors and walls" aria-label="Description details">${esc(it.notes || '')}</textarea></td></tr>`;
     const idx = d.items.map((it, i) => [it, i]);
     $('#rowsS').innerHTML = idx.filter(([it]) => it.cat !== 'Material').map(([it, i]) => row(it, i)).join('') || '<tr><td colspan="7" class="note" style="padding:12px 4px">No labor yet — tap + Labor.</td></tr>';
     $('#rowsM').innerHTML = idx.filter(([it]) => it.cat === 'Material').map(([it, i]) => row(it, i)).join('') || '<tr><td colspan="7" class="note" style="padding:12px 4px">No materials yet — tap + Material.</td></tr>';
-    document.querySelectorAll('#rowsS [data-i], #rowsM [data-i]').forEach(x => { const ev = x.tagName === 'SELECT' ? 'onchange' : 'oninput'; x[ev] = () => { const it = d.items[x.dataset.i]; it[x.dataset.k] = x.value; if (x.dataset.k === 'cat') { drawRows(); ch(); return; } const a = $('#a' + x.dataset.i); if (a) a.textContent = money(num(it.qty) * num(it.rate)); ch(); }; });
+    document.querySelectorAll('#rowsS [data-i], #rowsM [data-i]').forEach(x => { const ev = x.tagName === 'SELECT' ? 'onchange' : 'oninput'; x[ev] = () => { const it = d.items[x.dataset.i]; it[x.dataset.k] = x.value; if (x.dataset.k === 'cat') { drawRows(); ch(); return; } const a = $('#a' + x.dataset.i); if (a) a.value = amtStr(num(it.qty) * num(it.rate)); ch(); }; });
+    // Type the line total directly: the rate is worked out from it (rate = amount ÷ qty)
+    document.querySelectorAll('[data-amt]').forEach(x => {
+      x.oninput = () => { const i = x.dataset.amt, it = d.items[i], amt = num(String(x.value).replace(/[$,\s]/g, ''));
+        let q = num(it.qty); if (!q) { q = 1; it.qty = '1'; const qi = document.querySelector(`[data-i="${i}"][data-k="qty"]`); if (qi) qi.value = '1'; }
+        const r = Math.round(amt / q * 10000) / 10000; it.rate = String(r);
+        const ri = document.querySelector(`[data-i="${i}"][data-k="rate"]`); if (ri) ri.value = it.rate; ch(); };
+      x.onfocus = () => x.select();
+      x.onblur = () => { const it = d.items[x.dataset.amt]; if (it) x.value = amtStr(num(it.qty) * num(it.rate)); }; });
     document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { d.items.splice(+b.dataset.rm, 1); drawRows(); ch(); });
     fitAll();
   }
