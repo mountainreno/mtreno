@@ -222,7 +222,7 @@ function estimates() {
 let ifilt = 'All';
 function invoices() {
   const m = today().slice(0, 7), all = recs('inv').sort(sortCmp('inv'));
-  const F = {All: () => true, Unpaid: i => invStatus(i) !== 'Paid', Overdue: i => invStatus(i) === 'Overdue', Paid: i => invStatus(i) === 'Paid', 'Paid this month': i => (i.payments || []).some(p => (p.date || '').startsWith(m))};
+  const F = {All: () => true, Unpaid: i => invStatus(i) !== 'Paid', Overdue: i => invStatus(i) === 'Overdue', Paid: i => invStatus(i) === 'Paid', 'Paid this month': i => (i.payments || []).some(p => (p.date || '').startsWith(m)), 'Ask for review': reviewDue};
   const a = all.filter(F[ifilt] || F.All);
   const tot = ifilt === 'Paid this month' ? a.reduce((s, i) => s + (i.payments || []).filter(p => (p.date || '').startsWith(m)).reduce((x, p) => x + num(p.amount), 0), 0) : ifilt === 'Unpaid' || ifilt === 'Overdue' ? a.reduce((s, i) => s + calc(i).bal, 0) : a.reduce((s, i) => s + calc(i).total, 0);
   $('#app').innerHTML = `<div class="row"><h1>Invoices</h1></div><p class="note">Invoices are made from approved estimates. Open an approved estimate and tap “Convert to invoice”.</p>
@@ -298,6 +298,36 @@ function photoEditor(d, id, ch) {
 }
 async function imgData(url) { const b = await fetch(url).then(r => { if (!r.ok) throw new Error('img'); return r.blob(); }); return new Promise(ok => { const fr = new FileReader(); fr.onload = () => { const im = new Image(); im.onload = () => ok({src: fr.result, w: im.width, h: im.height}); im.src = fr.result; }; fr.readAsDataURL(b); }); }
 
+/* ---------- Google review requests ---------- */
+// A paid invoice is due for a review request if we haven't asked yet, or asked once 7+ days ago with no review back.
+function reviewDue(i) { if (i.kind !== 'inv' || invStatus(i) !== 'Paid' || i.reviewDone) return false; const a = i.reviewAsks || [];
+  if (!a.length) return true; if (a.length >= 2) return false; return (Date.now() - new Date(a[0] + 'T12:00:00')) / 864e5 >= 7; }
+const REVIEW_MSG = 'Hi {name}, thanks again for choosing {company} for your {job}. If you’re happy with how it turned out, a quick Google review would mean a lot to a small local business like ours: {link}';
+const REVIEW_REMIND = 'Hi {name}, just a friendly reminder from {company}. If you have a minute, we’d really appreciate a quick Google review of your {job}: {link} Thank you!';
+function reviewRequest(id) {
+  const d = S.recs[id], s = set(), link = String(s.reviewLink || '').trim();
+  if (!link) { modal(`<h2>Add your Google review link first</h2><p class="note">In your Google Business Profile, tap <b>Ask for reviews</b> (or “Get more reviews”) and copy the link. Paste it in Settings → Google reviews.</p><div class="row sec"><a class="btn pri" href="#settings" data-close>Go to Settings</a><span class="sp"></span><button class="btn ghost" data-close>Close</button></div>`); return; }
+  const cu = S.recs[d.cust] || {}, nm = (cu.name || '').split(' ')[0] || 'there', again = (d.reviewAsks || []).length > 0;
+  const job = (d.title || '').trim() ? d.title.trim().replace(/^./, c => c.toLowerCase()) : 'project';
+  const text = String((again ? s.reviewRemind : s.reviewMsg) || (again ? REVIEW_REMIND : REVIEW_MSG)).replace(/\{name\}/g, nm).replace(/\{company\}/g, s.company || '').replace(/\{job\}/g, job).replace(/\{link\}/g, link);
+  const mark = () => { const r = {...S.recs[id]}; const a = r.reviewAsks || []; if (a[a.length - 1] !== today()) r.reviewAsks = [...a, today()]; r.updated = new Date().toISOString(); put(id, r); };
+  const asks = d.reviewAsks || [];
+  modal(`<h2>${again ? 'Review reminder' : 'Ask'} ${esc(cu.name || 'customer')} for a Google review</h2>
+   <p class="note">${asks.length ? 'Asked ' + asks.map(x => esc(fmtD(x))).join(' and ') + '. ' : ''}Edit the message if you like, then send it. Text usually gets the best response. Google doesn’t allow offering anything in return for a review.</p>
+   <textarea id="rt" style="min-height:120px">${esc(text)}</textarea>
+   <div class="row sec" style="flex-wrap:wrap">
+    ${cu.phone ? `<a class="btn pri" id="rvS" href="#">Text ${esc(nm)}</a>` : ''}
+    ${cu.email ? `<a class="btn ${cu.phone ? '' : 'pri'}" id="rvE" href="#">Email</a>` : ''}
+    <button class="btn" id="rvC">Copy</button><span class="sp"></span>
+    <button class="btn ghost" id="rvD">${d.reviewDone ? 'Undo “review received”' : 'They left a review ✓'}</button><button class="btn ghost" data-close>Close</button></div>
+   ${!cu.phone && !cu.email ? '<p class="note">This customer has no phone or email saved. Copy the message, or add their contact info on the customer page.</p>' : ''}`);
+  const msg = () => $('#rt').value;
+  if ($('#rvS')) $('#rvS').onclick = e => { e.preventDefault(); mark(); location.href = `sms:${cu.phone.replace(/[^0-9+]/g, '')}?&body=${encodeURIComponent(msg())}`; toast('Review request marked as sent'); };
+  if ($('#rvE')) $('#rvE').onclick = e => { e.preventDefault(); mark(); location.href = `mailto:${cu.email}?subject=${encodeURIComponent('Thank you from ' + s.company)}&body=${encodeURIComponent(msg())}`; toast('Review request marked as sent'); };
+  $('#rvC').onclick = () => { mark(); navigator.clipboard.writeText(msg()).then(() => toast('Copied — marked as sent'), () => $('#rt').select()); };
+  $('#rvD').onclick = () => { const r = {...S.recs[id], reviewDone: !d.reviewDone, updated: new Date().toISOString()}; put(id, r); $('#layer').innerHTML = ''; toast(r.reviewDone ? 'Nice! Marked as reviewed' : 'Unmarked'); if (location.hash === '#v-' + id) previewView(id); };
+}
+
 /* ---------- preview & send ---------- */
 function sendLink(id) {
   const d = {...S.recs[id]}, co = d.kind === 'co', inv = d.kind === 'inv';
@@ -325,7 +355,7 @@ function previewView(id) {
   const prior = co ? approvedCOs(d.estId).filter(x => x.id !== id).reduce((a, x) => a + calc(x).total, 0) : 0, orig = co ? calc(par).total : 0;
   const canSend = inv || ['Draft','Sent'].includes(d.status);
   $('#app').innerHTML = `<div class="row pv-bar"><a class="btn ghost" href="#${esc(id)}">← Back to edit</a><span class="sp"></span>
-    <button class="btn" id="pdf">Download PDF</button>${canSend ? `<button class="btn pri" id="send">${d.token && (!inv || d.sent) ? 'Resend to customer' : 'Send to customer'}</button>` : ''}</div>
+    <button class="btn" id="pdf">Download PDF</button>${inv && invStatus(d) === 'Paid' ? `<button class="btn${reviewDue(d) ? ' pri' : ''}" id="rev">${d.reviewDone ? 'Review received ✓' : (d.reviewAsks || []).length ? 'Send review reminder' : '⭐ Request review'}</button>` : ''}${canSend ? `<button class="btn pri" id="send">${d.token && (!inv || d.sent) ? 'Resend to customer' : 'Send to customer'}</button>` : ''}</div>
   ${d.status === 'Draft' ? `<div class="draftbar"><b>Draft — not sent yet.</b> This is exactly what ${esc(cu.name || 'your customer')} will see. Check it over, then tap <b>Send to customer</b>. Your draft is saved; nothing goes out until you send it.</div>` : `<div class="draftbar" style="border-color:var(--line);background:var(--pad)">Preview of ${esc(d.no)} · status: <b>${esc(inv ? invStatus(d) : d.status)}</b>${d.sent ? ' · sent ' + esc(fmtD(d.sent)) : ''}${d.viewedAt ? ' · <b>customer viewed it ' + esc(fmtD(String(d.viewedAt).slice(0, 10))) + '</b>' : d.sent ? ' · not opened yet' : ''}</div>`}
   <div class="paper">
    <div class="hd"><div class="row" style="flex-wrap:nowrap">${s.logo ? `<img src="${esc(s.logo)}" alt="">` : ''}<div><b style="font-family:Archivo;font-size:18px;color:var(--navy2)">${esc(s.company)}</b><div class="note">${esc(s.address || '')}</div><div class="note">${esc([s.phone, s.email].filter(Boolean).join(' · '))}${s.license ? ' · License #' + esc(s.license) : ''}</div></div></div>
@@ -350,6 +380,7 @@ function previewView(id) {
    ${!inv ? `<div class="card sec" style="background:var(--soft)"><b>${d.status === 'Approved' ? 'Approved' + (d.signedBy ? ' by ' + esc(d.signedBy) : '') : 'Approve this ' + word.toLowerCase()}</b><p class="note">${d.status === 'Approved' ? esc(fmtD(d.approved || d.respondedAt)) : 'Your customer types their name and signs here when they open the link.'}</p>${d.signature ? `<img src="${esc(d.signature)}" alt="Signature" style="max-height:60px;background:#fff">` : ''}</div>` : ''}
   </div>`;
   $('#pdf').onclick = () => pdf(d);
+  if ($('#rev')) $('#rev').onclick = () => reviewRequest(id);
   if ($('#send')) $('#send').onclick = () => { sendLink(id); setTimeout(() => { if ((location.hash.slice(1)) === 'v-' + id) { const keep = $('#layer').innerHTML; previewView(id); $('#layer').innerHTML = keep; rebindModal(); } }, 0); };
 }
 function rebindModal() { const l = $('#layer'); l.querySelectorAll('[data-close]').forEach(b => b.onclick = () => l.innerHTML = ''); const m = l.querySelector('.modal'); if (m) m.onclick = e => { if (e.target.classList.contains('modal')) l.innerHTML = ''; }; const cp = $('#cp'); if (cp) cp.onclick = () => navigator.clipboard.writeText($('#mt').value).then(() => toast('Copied'), () => $('#mt').select()); }
@@ -654,6 +685,11 @@ function settings() {
     <div><label for="s_nc">Cell carrier</label><select id="s_nc" data-s="notifyCarrier"><option value="">— Choose —</option>${CARRIERS.map(([k, l]) => `<option value="${k}" ${s.notifyCarrier === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div></div>
    <p class="note" id="ncNote">${s.notifyCarrier === 'att' ? 'AT&amp;T no longer delivers email-to-text messages. You’ll still get the email alert.' : ''}</p>
    <div class="row sec" style="flex-wrap:wrap"><button class="btn" id="gMail">${s.gMail ? 'Reconnect Google' : 'Turn on alerts (connect Google)'}</button><button class="btn" id="nTest">Send me a test alert</button><span class="note" id="nSt">${s.gMail ? 'Google is connected for alerts ✓' : ''}</span></div></div>
+  <div class="card sec"><h2>Google reviews</h2><p class="note">When an invoice is paid, open it and tap <b>⭐ Request review</b>. Invoices → <b>Ask for review</b> lists paid jobs you haven’t asked yet, plus one reminder a week later. Get the link from your Google Business Profile → <b>Ask for reviews</b>.</p>
+   <div class="sec">${f('reviewLink','Your Google review link','url','placeholder="https://g.page/r/…/review"')}</div>
+   <div class="sec"><label for="s_rm">Review request message</label><textarea id="s_rm" data-s="reviewMsg">${esc(s.reviewMsg || REVIEW_MSG)}</textarea></div>
+   <div class="sec"><label for="s_rr">Reminder message (sent once, a week later)</label><textarea id="s_rr" data-s="reviewRemind">${esc(s.reviewRemind || REVIEW_REMIND)}</textarea></div>
+   <p class="note">{name} = customer’s first name, {job} = invoice title, {company} = your company name, {link} = your review link.</p></div>
   <div class="card sec"><div class="row"><div><h2>Account</h2><div class="note">Signed in as ${esc(me?.email || '')}</div></div><span class="sp"></span><button class="btn" id="out">Sign out</button></div>
   <form id="pw" class="grid2 sec" autocomplete="on"><input type="email" autocomplete="username" value="${esc(me?.email || '')}" hidden><div><label for="np">New password (sign in on any device with it)</label><input id="np" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="At least 8 characters"></div><div><label for="np2">Type it again</label><input id="np2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false"></div><label class="row" style="font-size:14px;color:var(--ink)"><input type="checkbox" id="npv" style="width:auto;min-height:0"> Show password</label><div><button class="btn dark" style="width:100%">Set password</button></div></form></div>`;
   const sv = () => { const n = {...set()}; document.querySelectorAll('[data-s]').forEach(x => n[x.dataset.s] = x.value); n.notifySms = smsAddr(n.notifyPhone, n.notifyCarrier); put('settings', n); toast('Settings saved');
