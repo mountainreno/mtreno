@@ -1263,7 +1263,7 @@ function calcState(to) {
   return job;
 }
 const calcVals = job => { const v = {}; job.inputs.forEach(i => { const x = CS.v[job.id + ':' + i.k]; v[i.k] = i.type === 'yes' ? !!x : i.type === 'select' ? String(x) : num(x); }); return v; };
-const calcSave = () => { try { localStorage.setItem('mt_calc', JSON.stringify({job: CS.job, v: CS.v, fin: CS.fin})); } catch (e) {} };
+const calcSave = () => { try { localStorage.setItem('mt_calc', JSON.stringify({job: CS.job, v: CS.v, fin: CS.fin, mode: CS.mode})); } catch (e) {} };
 function calcTotals(lines, est) {
   const s = est || set(), on = lines.filter(l => l.on), sum = c => on.filter(l => (c === 'Material') === (l.cat === 'Material')).reduce((a, l) => a + l.qty * l.rate, 0);
   const lab = sum('Labor'), mat = sum('Material'), mo = s.markupOn || 'mat', mkM = mat * num(s.markup) / 100, mkL = mo === 'both' ? lab * num(s.laborMarkup) / 100 : 0;
@@ -1276,7 +1276,8 @@ function calcPast(job) {
 }
 function calculator(to) {
   const M = CALC(); if (!M) { $('#app').innerHTML = '<div class="card"><p>The estimator is still loading — refresh the page.</p></div>'; return; }
-  const job = calcState(to), v = calcVals(job), book = set().priceBook || {}, tgt = to && S.recs[to] ? {...S.recs[to], id: to} : null;
+  const job = calcState(to); if ((CS.mode || 'ai') === 'ai') return aiEstimator(to);
+  const v = calcVals(job), book = set().priceBook || {}, tgt = to && S.recs[to] ? {...S.recs[to], id: to} : null;
   const lines = M.build(job, v, CS.fin, book, CS.over), T = calcTotals(lines, tgt), areaV = job.area ? v[job.area] : 0, past = calcPast(job);
   const cs = recs('cust').sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   const inp = i => { const val = CS.v[job.id + ':' + i.k], id = 'ci_' + i.k;
@@ -1289,6 +1290,7 @@ function calculator(to) {
     <td><input data-cr="${l.key}" inputmode="decimal" value="${esc(l.rate)}" aria-label="Rate"></td><td class="num">${money(l.qty * l.rate)}</td></tr>`;
   const sect = (cat, title) => { const ls = lines.filter(l => (cat === 'Material') === (l.cat === 'Material')); return `<tr class="ct-h"><td colspan="6">${title}</td></tr>${ls.map(row).join('')}`; };
   $('#app').innerHTML = `<div class="row"><div><h1>Cost estimator</h1><p class="note">Pick a job, enter the measurements, and adjust any price. Then turn it into an estimate.</p></div><span class="sp"></span>${tgt ? `<a class="btn ghost" href="#${esc(to)}">← Back to ${esc(tgt.no)}</a>` : ''}</div>
+  ${calcTabs(to, 'calc')}
   <div class="ct-jobs sec">${M.jobs.map(j => `<button class="ct-job ${j.id === job.id ? 'on' : ''}" data-job="${j.id}"><span>${j.icon}</span>${esc(j.name)}</button>`).join('')}</div>
   <div class="ed sec"><div>
     <div class="card"><div class="row"><h2>${job.icon} ${esc(job.name)} — measurements</h2><span class="sp"></span><div class="seg" id="cfin">${Object.entries(M.FIN).map(([k, f]) => `<button data-fin="${k}" class="${CS.fin === k ? 'on' : ''}">${f.label}</button>`).join('')}</div></div>
@@ -1313,6 +1315,7 @@ function calculator(to) {
   </div>
   <div class="card sec"><h2>Your past ${esc(job.name.toLowerCase())} jobs</h2>${past.length ? past.map(e => `<a class="past" href="#${esc(e.id)}"><span><b>${esc(custName(e.cust) || 'Customer')}</b><br><span class="note">${esc(e.no)} · ${esc(fmtD(e.date))} · ${esc(e.status || '')}</span></span><b>${money(e.tot)}</b></a>`).join('') : '<p class="note">No similar estimates yet.</p>'}</div></div></div>`;
   // events
+  bindTabs(to);
   document.querySelectorAll('[data-job]').forEach(b => b.onclick = () => { CS.job = b.dataset.job; CS.over = {}; calcSave(); calculator(to); });
   document.querySelectorAll('[data-fin]').forEach(b => b.onclick = () => { CS.fin = b.dataset.fin; Object.values(CS.over).forEach(o => delete o.r); calcSave(); calculator(to); });
   const redraw = (sel) => { calculator(to); const el = sel && document.querySelector(sel); if (el) { el.focus(); if (el.setSelectionRange && el.value != null) try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} } };
@@ -1337,6 +1340,91 @@ function calculator(to) {
   if ($('#cAdd')) $('#cAdd').onclick = () => { const its = items(); if (!its.length) return toast('Turn on at least one line item');
     const r = S.recs[to], keep = (r.items || []).filter(i => String(i.desc || '').trim() || num(i.rate));
     put(to, {...r, items: keep.concat(its), title: r.title || job.name, updated: new Date().toISOString()}); CS.over = {}; draft = null; location.hash = to; toast(`Added ${its.length} line items`); };
+}
+
+/* ---------- AI estimate: describe the job (+ photos) → Claude drafts priced line items ---------- */
+const calcTabs = (to, mode) => `<div class="seg sec ai-tabs"><button data-mode="ai" class="${mode === 'ai' ? 'on' : ''}">✨ AI estimate</button><button data-mode="calc" class="${mode === 'calc' ? 'on' : ''}">📐 Calculator</button></div>`;
+const bindTabs = to => document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { CS.mode = b.dataset.mode; calcSave(); calculator(to); });
+function aiPriceList() {
+  const M = CALC(), book = set().priceBook || {}, seen = new Set(), out = [];
+  M.jobs.forEach(j => { const v = {}; j.inputs.forEach(i => v[i.k] = i.type === 'yes' ? true : i.type === 'select' ? String(i.def) : num(i.def) || 1);
+    M.build(j, v, 'standard', book, {}).forEach(l => { const k = l.desc.toLowerCase(); if (seen.has(k)) return; seen.add(k); out.push(`${l.desc} | ${l.unit} | ${l.rate} | ${l.cat}${l.saved ? ' (my price)' : ''}`); }); });
+  return out.join('\n');
+}
+function aiPast() {
+  return recs('est').filter(e => (e.items || []).some(i => i.desc && num(i.rate))).sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 12)
+    .map(e => `${e.no} — ${e.title || 'job'} (${e.status || ''}):\n` + (e.items || []).filter(i => i.desc).slice(0, 40).map(i => `  ${i.cat}: ${String(i.desc).slice(0, 90)} | ${i.qty} ${i.unit || ''} @ ${num(i.rate)}`).join('\n')).join('\n');
+}
+async function aiCall(body) {
+  try { const {data, error} = await sb.functions.invoke('ai-estimate', {body});
+    if (!error) return {data};
+    let b = {}; try { b = await error.context.json(); } catch (e) {}
+    const st = error.context && error.context.status;
+    return {err: b.error || (st === 404 ? 'missing' : 'failed')};
+  } catch (e) { return {err: 'failed'}; }
+}
+const aiErrText = e => e === 'server_not_setup' ? 'The AI isn’t switched on yet — the Anthropic API key still needs to be added in Supabase (Edge Functions → Secrets → ANTHROPIC_API_KEY).'
+  : e === 'missing' ? 'The AI helper isn’t installed on the server yet.' : e === 'empty' ? 'Describe the job or add a photo first.'
+  : /credit|billing|balance/i.test(e) ? 'Your Anthropic account is out of credit — add credit at console.anthropic.com.' : 'The AI couldn’t finish (' + e + '). Try again in a moment.';
+function aiEstimator(to) {
+  const tgt = to && S.recs[to] ? {...S.recs[to], id: to} : null, A = CS.ai || (CS.ai = {desc: '', photos: [], extra: ''}), res = A.res;
+  const lines = res ? res.items.map((it, i) => ({...it, key: 'ai' + i, on: it.on !== false})) : [], T = calcTotals(lines, tgt);
+  const cs = recs('cust').sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  const row = l => `<tr class="${l.on ? '' : 'off'}"><td class="x"><input type="checkbox" data-aon="${l.key}" ${l.on ? 'checked' : ''} aria-label="Include"></td>
+    <td><input class="ai-desc" data-ad="${l.key}" value="${esc(l.desc)}" aria-label="Item">${l.notes ? `<div class="note ai-notes">${esc(l.notes).replace(/\n/g, ' · ')}</div>` : ''}</td>
+    <td><input data-aq="${l.key}" inputmode="decimal" value="${esc(l.qty)}" aria-label="Quantity"></td><td class="note">${esc(l.unit)}</td>
+    <td><input data-ar="${l.key}" inputmode="decimal" value="${esc(l.rate)}" aria-label="Rate"></td><td class="num">${money(num(l.qty) * num(l.rate))}</td></tr>`;
+  const sect = (mat, title) => { const ls = lines.filter(l => (l.cat === 'Material') === mat); return ls.length ? `<tr class="ct-h"><td colspan="6">${title}</td></tr>${ls.map(row).join('')}` : ''; };
+  $('#app').innerHTML = `<div class="row"><div><h1>Cost estimator</h1><p class="note">Describe the job in your own words — add photos if you have them — and the AI drafts a priced estimate using your prices. You review everything before it becomes an estimate.</p></div><span class="sp"></span>${tgt ? `<a class="btn ghost" href="#${esc(to)}">← Back to ${esc(tgt.no)}</a>` : ''}</div>
+  ${calcTabs(to, 'ai')}
+  <div class="ed sec"><div>
+    <div class="card"><h2>✨ Describe the job</h2>
+      <textarea id="aiDesc" rows="5" class="sec" placeholder="e.g. Tear out 5x8 hall bath tub surround and replace with tiled walk-in shower, 12x24 porcelain to ceiling, one niche, glass door. New 36&quot; vanity and toilet, LVP floor, paint. Customer supplies the vanity.">${esc(A.desc)}</textarea>
+      <div class="row sec" style="flex-wrap:wrap;gap:8px"><label class="btn sm" for="aiPh">📷 Add photos</label><input type="file" id="aiPh" accept="image/*" multiple hidden>
+        <div class="ai-ph">${A.photos.map((p, i) => `<span><img src="${p}" alt="Job photo ${i + 1}"><button data-aphx="${i}" aria-label="Remove photo">✕</button></span>`).join('')}</div>
+        <span class="sp"></span><button class="btn pri" id="aiGo">${res ? '↻ Rebuild' : '✨ Build estimate with AI'}</button></div>
+      <p class="note sec">Up to 4 photos. Each build costs a few cents on your Anthropic account. Photos are sent to the AI only for this draft and aren't saved.</p>
+      <div id="aiMsg"></div></div>
+    ${res ? `<div class="card sec"><div class="row"><h2>${esc(res.title || 'AI draft')}</h2><span class="sp"></span><span class="pill p-${res.confidence === 'High' ? 'Approved' : res.confidence === 'Low' ? 'Declined' : 'Sent'}">Confidence: ${esc(res.confidence || '—')}</span></div>
+      ${res.summary ? `<p class="sec">${esc(res.summary)}</p>` : ''}
+      <div class="ct-wrap"><table class="list ct sec"><thead><tr><th></th><th>Item</th><th>Qty</th><th>Unit</th><th>Rate</th><th class="num">Amount</th></tr></thead><tbody>${sect(false, 'Labor &amp; services')}${sect(true, 'Materials (your cost)')}</tbody></table></div>
+      ${(res.assumptions || []).length ? `<h3 class="sec">What the AI assumed</h3><ul class="ai-list">${res.assumptions.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
+      ${(res.questions || []).length ? `<h3 class="sec">Confirm on site</h3><ul class="ai-list">${res.questions.map(a => `<li>${esc(a)}</li>`).join('')}</ul>
+        <label for="aiExtra" class="sec">Answers or corrections (optional) — then Rebuild</label><textarea id="aiExtra" rows="2" placeholder="e.g. Shower is 60x32, keep existing valve, no niche">${esc(A.extra)}</textarea>` : ''}</div>` : ''}
+  </div>
+  <div class="rail"><div class="card"><div class="note">Customer price</div><div class="total">${money(T.total)}</div>
+    <div class="tl"><span>Labor &amp; services</span><span>${money(T.lab + T.mkL)}</span></div><div class="tl"><span>Materials</span><span>${money(T.mat + T.mkM)}</span></div>
+    ${T.mkM || T.mkL ? `<div class="tl int"><span>incl. your markup</span><span>${money(T.mkM + T.mkL)}</span></div>` : ''}
+    <div class="tl int"><span>Your cost (labor + materials)</span><span>${money(T.cost)}</span></div><div class="tl b"><span>Total</span><span>${money(T.total)}</span></div>
+    ${!res ? '<p class="note sec">Your draft will show here.</p>' : tgt ? `<button class="btn pri sec" id="aAdd" style="width:100%">+ Add to ${esc(tgt.no)}</button>`
+      : `<label for="aCust" class="sec">Customer</label><select id="aCust"><option value="">Choose later</option>${cs.map(c => `<option value="${esc(c.id)}">${esc(c.name || 'Customer')}</option>`).join('')}</select><button class="btn pri sec" id="aNew" style="width:100%">Create estimate</button>`}
+  </div></div></div>`;
+  bindTabs(to);
+  const sv = () => { A.desc = $('#aiDesc').value; if ($('#aiExtra')) A.extra = $('#aiExtra').value; };
+  $('#aiDesc').oninput = sv; if ($('#aiExtra')) $('#aiExtra').oninput = sv;
+  $('#aiPh').onchange = async e => { sv(); for (const f of [...e.target.files].slice(0, 4 - A.photos.length)) { try { const bl = await shrinkImage(f, 1280); A.photos.push(await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(bl); })); } catch (er) { toast(er.message); } } aiEstimator(to); };
+  document.querySelectorAll('[data-aphx]').forEach(b => b.onclick = () => { sv(); A.photos.splice(+b.dataset.aphx, 1); aiEstimator(to); });
+  $('#aiGo').onclick = async () => { sv(); if (!A.desc.trim() && !A.photos.length) { $('#aiMsg').innerHTML = `<p class="banner sec">${aiErrText('empty')}</p>`; return; }
+    const btn = $('#aiGo'); btn.disabled = true; btn.textContent = 'Building… (about 30–60 seconds)'; $('#aiMsg').innerHTML = '';
+    const s = set(), r = await aiCall({description: A.desc, extra: A.extra, photos: A.photos, priceList: aiPriceList(), past: aiPast(), company: s.company, location: s.address});
+    if (!r.data) { btn.disabled = false; btn.textContent = res ? '↻ Rebuild' : '✨ Build estimate with AI'; $('#aiMsg').innerHTML = `<p class="banner sec">${esc(aiErrText(r.err))}</p>`; return; }
+    const d = r.data; d.items = (d.items || []).map(it => ({cat: ['Labor', 'Material', 'Other'].includes(it.cat) ? it.cat : 'Labor', desc: String(it.desc || ''), notes: String(it.notes || ''), qty: Math.round(num(it.qty) * 100) / 100, unit: String(it.unit || 'ea'), rate: Math.round(num(it.rate) * 100) / 100}));
+    A.res = d; aiEstimator(to); };
+  const L = k => A.res.items[+k.slice(2)];
+  document.querySelectorAll('[data-aon]').forEach(x => x.onchange = () => { L(x.dataset.aon).on = x.checked; aiEstimator(to); });
+  let t; const later = (fn, sel) => { clearTimeout(t); t = setTimeout(() => { fn(); aiEstimator(to); const el = document.querySelector(sel); if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} } }, 450); };
+  document.querySelectorAll('[data-aq]').forEach(x => x.oninput = () => later(() => { L(x.dataset.aq).qty = num(x.value); }, `[data-aq="${x.dataset.aq}"]`));
+  document.querySelectorAll('[data-ar]').forEach(x => x.oninput = () => later(() => { L(x.dataset.ar).rate = num(x.value); }, `[data-ar="${x.dataset.ar}"]`));
+  document.querySelectorAll('[data-ad]').forEach(x => x.oninput = () => { L(x.dataset.ad).desc = x.value; });
+  const items = () => lines.filter(l => l.on && num(l.qty) > 0 && l.desc.trim()).map(l => ({cat: l.cat, desc: A.res.items[+l.key.slice(2)].desc, qty: num(l.qty), unit: l.unit, rate: num(l.rate), notes: l.notes || ''}));
+  if ($('#aNew')) $('#aNew').onclick = () => { const its = items(); if (!its.length) return toast('Turn on at least one line item');
+    const cust = $('#aCust').value, s = set(), id = 'e-' + uid();
+    put(id, applyPlan({kind: 'est', no: nextNo('est', 'EST-'), cust, title: A.res.title || '', addr: cust ? (S.recs[cust]?.addr || '') : '', date: today(), valid: addDays(today(), num(s.validDays) || 30), status: 'Draft',
+      items: its, markup: s.markup, markupOn: s.markupOn || 'mat', laborMarkup: s.laborMarkup, tax: 0, taxMatOnly: false, deposit: s.deposit, discount: 0, terms: s.terms, notes: '', created: today(), updated: new Date().toISOString()}, s.payPlan, s));
+    CS.ai = null; draft = null; location.hash = id; toast('Estimate created from the AI draft — review it before sending'); };
+  if ($('#aAdd')) $('#aAdd').onclick = () => { const its = items(); if (!its.length) return toast('Turn on at least one line item');
+    const r = S.recs[to], keep = (r.items || []).filter(i => String(i.desc || '').trim() || num(i.rate));
+    put(to, {...r, items: keep.concat(its), title: r.title || A.res.title || '', updated: new Date().toISOString()}); CS.ai = null; draft = null; location.hash = to; toast(`Added ${its.length} line items`); };
 }
 
 /* =========================================================================

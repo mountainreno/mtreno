@@ -403,3 +403,11 @@ a.past:hover b{color:#f26430}
  table.ct td:nth-child(5){grid-column:4;grid-row:2}
  table.ct td:nth-child(6){grid-column:5;grid-row:2;text-align:right;font-weight:700}
 }
+/* AI estimate */
+.ai-tabs{max-width:420px}
+.ai-ph{display:flex;gap:8px;flex-wrap:wrap}
+.ai-ph span{position:relative}.ai-ph img{width:64px;height:64px;object-fit:cover;border-radius:8px;display:block}
+.ai-ph button{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:0;background:#1e3a5f;color:#fff;font-size:12px;cursor:pointer}
+.ai-list{margin:6px 0 0 18px;padding:0}.ai-list li{margin:4px 0}
+.ai-notes{margin-top:4px;font-size:13px}
+input.ai-desc{width:100%;font-weight:600}
