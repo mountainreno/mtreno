@@ -358,3 +358,48 @@ main{max-width:1640px}
 .items td.amt{position:relative}
 .items td.amt::before{content:"$";position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted,#64748b);font-weight:600;pointer-events:none}
 @media(max-width:600px){.items td.amt::before{left:10px}}
+
+/* ===== Cost estimator ===== */
+.ct-jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.ct-job{display:flex;align-items:center;gap:10px;padding:12px 14px;border:1px solid var(--line,#e2e8f0);border-radius:12px;background:#fff;font:inherit;font-weight:600;cursor:pointer;text-align:left;color:inherit}
+.ct-job span{font-size:22px;line-height:1}
+.ct-job:hover{border-color:#f26430}
+.ct-job.on{border-color:#f26430;background:#fff4ee;box-shadow:0 0 0 2px rgba(242,100,48,.18)}
+.ci-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px 14px;align-items:end}
+.ci-u{display:flex;align-items:center;gap:6px}.ci-u input{flex:1;min-width:0}.ci-u span{color:var(--muted,#64748b);font-size:14px;min-width:34px}
+.ci-yes{display:flex;align-items:center;gap:8px;font-weight:600;min-height:44px;padding:0 12px;border:1px solid var(--line,#e2e8f0);border-radius:10px;background:#fff;cursor:pointer}
+.ci-yes input{width:18px;height:18px;margin:0}
+.ct-wrap{overflow-x:auto}
+table.ct{width:100%;table-layout:fixed}
+table.ct th:nth-child(1),table.ct td:nth-child(1){width:34px}
+table.ct th:nth-child(3),table.ct td:nth-child(3){width:86px}
+table.ct th:nth-child(4),table.ct td:nth-child(4){width:56px}
+table.ct th:nth-child(5),table.ct td:nth-child(5){width:96px}
+table.ct th:nth-child(6),table.ct td:nth-child(6){width:110px;text-align:right}
+table.ct td{vertical-align:middle;padding:6px 6px}
+table.ct td input{width:100%;box-sizing:border-box;padding:8px}
+table.ct td input[type=checkbox]{width:18px;height:18px}
+table.ct tr.off td{opacity:.45}
+table.ct tr.ct-h td{font-weight:700;color:var(--muted,#64748b);text-transform:uppercase;font-size:12px;letter-spacing:.05em;padding-top:16px;background:none}
+a.past{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line,#e2e8f0);color:inherit;text-decoration:none}
+a.past:hover b{color:#f26430}
+@media(max-width:700px){
+ .ct-jobs{grid-template-columns:repeat(2,1fr)}
+ table.ct{table-layout:auto;min-width:560px}
+ .ci-grid{grid-template-columns:1fr 1fr}
+}
+@media(max-width:700px){
+ table.ct{min-width:0!important;table-layout:auto}
+ table.ct thead{display:none}
+ table.ct,table.ct tbody{display:block;width:100%}
+ table.ct tr{display:grid!important;grid-template-columns:30px minmax(0,1fr) 44px minmax(0,1fr) auto;gap:6px 8px;align-items:center;padding:10px 0;border-top:1px solid var(--line,#e2e8f0)}
+ table.ct tr.ct-h{display:block!important;border:0;padding:14px 0 2px}
+ table.ct td{display:block;width:auto!important;padding:0!important;border:0!important;text-align:left}
+ table.ct td::before{content:none!important}
+ table.ct td:nth-child(1){grid-column:1;grid-row:1}
+ table.ct td:nth-child(2){grid-column:2/-1;grid-row:1}
+ table.ct td:nth-child(3){grid-column:1/3;grid-row:2;padding-left:30px!important}
+ table.ct td:nth-child(4){grid-column:3;grid-row:2}
+ table.ct td:nth-child(5){grid-column:4;grid-row:2}
+ table.ct td:nth-child(6){grid-column:5;grid-row:2;text-align:right;font-weight:700}
+}

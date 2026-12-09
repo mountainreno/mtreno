@@ -103,7 +103,7 @@ const views = {home, estimates, invoices, customers, settings, workorders};
 function route() {
   if (!loaded) return;
   const h = location.hash.slice(1) || 'home';
-  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + (h.startsWith('j-') ? 'jobs' : h.startsWith('v-i-') ? 'invoices' : h.startsWith('v-') ? 'estimates' : h.startsWith('w-') ? 'workorders' : h.startsWith('e-') || h.startsWith('o-') ? 'estimates' : h.startsWith('i-') ? 'invoices' : h.startsWith('c-') ? 'customers' : h.startsWith('k-') ? 'contractors' : h)));
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + (h.startsWith('calc') ? 'calc' : h.startsWith('j-') ? 'jobs' : h.startsWith('v-i-') ? 'invoices' : h.startsWith('v-') ? 'estimates' : h.startsWith('w-') ? 'workorders' : h.startsWith('e-') || h.startsWith('o-') ? 'estimates' : h.startsWith('i-') ? 'invoices' : h.startsWith('c-') ? 'customers' : h.startsWith('k-') ? 'contractors' : h)));
   $('#coName').textContent = set().company || 'Estimates & invoices';
   { const L = $('#hdLogo'), src = set().logo; if (L) { if (src && L.getAttribute('src') !== src) L.src = src; L.hidden = !src; } }
   coSync();
@@ -113,6 +113,7 @@ function route() {
   if (h.startsWith('w-')) return woEditor(h);
   if (h.startsWith('v-')) return previewView(h.slice(2));
   if (h.startsWith('j-')) return jobView(h.slice(2));
+  if (h === 'calc' || h.startsWith('calc-')) return calculator(h.slice(5));
   (views[h] || home)();
   scrollTo(0, 0);
   const on = document.querySelector('nav a.on'); if (on && on.scrollIntoView) on.scrollIntoView({block: 'nearest', inline: 'center'});
@@ -529,7 +530,7 @@ function editor(h) {
   const back = co ? (d.fromWo && S.recs[d.fromWo] ? `<a class="btn ghost" href="#${esc(d.fromWo)}">← ${esc(S.recs[d.fromWo].no || 'Work order')}</a>` : `<a class="btn ghost" href="#${esc(d.estId)}">← ${esc(par.no || 'Estimate')}</a>`) : `<a class="btn ghost" href="#${inv ? 'invoices' : 'estimates'}">← ${inv ? 'Invoices' : 'Estimates'}</a>`;
   const myCOs = !inv && !co ? cosFor(h) : [], invEst = inv && d.estId ? d.estId : null;
   const unbilled = invEst ? approvedCOs(invEst).filter(c => !c.invoiceId) : [];
-  $('#app').innerHTML = `<div class="row">${back}<span class="sp"></span><span class="note" id="sv">Saved</span><button class="btn pri" id="pvTop" title="See it exactly as your customer will">👁 Preview</button></div>
+  $('#app').innerHTML = `<div class="row">${back}<span class="sp"></span><span class="note" id="sv">Saved</span>${!inv ? `<button class="btn" id="calcTop" title="Price a job by size and add the line items here">🧮 Estimator</button>` : ''}<button class="btn pri" id="pvTop" title="See it exactly as your customer will">👁 Preview</button></div>
   <div class="row sec"><h1>${esc(d.no)}</h1>${d.viewedAt && (inv || d.status === 'Sent') ? `<span class="pill p-Sent" title="${esc(new Date(d.viewedAt).toLocaleString())}">Viewed ${esc(fmtD(String(d.viewedAt).slice(0, 10)))}</span>` : ''}${inv ? `<span class="pill p-${invStatus(d)}" id="ist">${invStatus(d)}</span>` : ''}${d.invoiceId ? `<a class="pill p-Approved" href="#${esc(d.invoiceId)}">Invoiced · open invoice</a>` : ''}${!d.invoiceId && d.billedInMarkate ? '<span class="pill p-Approved">Invoiced in Markate</span>' : ''}${d.markate ? '<span class="pill" title="Imported from Markate">From Markate</span>' : ''}${d.estId && S.recs[d.estId] ? `<a class="pill" href="#${esc(d.estId)}">${co ? 'Change order for' : 'From'} ${esc(S.recs[d.estId].no)}</a>` : ''}${co && d.invoiceId && S.recs[d.invoiceId] ? `<a class="pill p-Approved" href="#${esc(d.invoiceId)}">Billed on ${esc(S.recs[d.invoiceId].no)}</a>` : ''}</div>
   ${unbilled.length ? `<div class="banner sec"><b>${unbilled.length} approved change order${unbilled.length > 1 ? 's' : ''} not on this invoice yet</b> (${unbilled.map(c => esc(c.no)).join(', ')}, ${money(unbilled.reduce((a, c) => a + calc(c).total, 0))}). <button class="btn sm dark" id="addCO" style="margin-left:8px">Add to invoice</button></div>` : ''}
   ${!inv && d.respondedAt ? `<div class="banner signed sec" style="${d.status === 'Approved' ? 'border-color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,var(--pad))' : ''}"><b>${esc(d.status)} online</b> by ${esc(d.signedBy || 'customer')} on ${esc(fmtD(d.respondedAt))}${d.customerMessage ? `<div>“${esc(d.customerMessage)}”</div>` : ''}${d.signature ? `<div><img src="${esc(d.signature)}" alt="Customer signature"></div>` : ''}</div>` : ''}
@@ -608,6 +609,7 @@ function editor(h) {
   if ($('#link')) $('#link').onclick = () => { if (!d.cust) { toast('Choose a customer first'); return; } flush(); location.hash = 'v-' + h; };
   $('#pv').onclick = () => { flush(); location.hash = 'v-' + h; };
   $('#pvTop').onclick = () => { flush(); location.hash = 'v-' + h; };
+  if ($('#calcTop')) $('#calcTop').onclick = () => { flush(); draft = null; location.hash = 'calc-' + h; };
   photoEditor(d, h, ch);
   if ($('#svd')) $('#svd').onclick = () => { flush(); toast('Draft saved — nothing was sent'); };
   if ($('#msg')) $('#msg').onclick = () => { const c = calc(d), s = set(), nm = (custName(d.cust) || '').split(' ')[0];
@@ -1244,6 +1246,97 @@ function subEditor(h) {
     window.__kYr = d.slice(0, 4); subEditor(h); toast('Payment added'); setTimeout(() => { const c = $('#kpay'); if (c) c.scrollIntoView({block: 'start'}); }, 30); };
   document.querySelectorAll('[data-kpdel]').forEach(b => b.onclick = () => ask('Delete this payment? It is also removed from Job costs if it was linked to a job.', () => { put(b.dataset.kpdel, null); $('#layer').innerHTML = ''; subEditor(h); }));
   $('#kdel').onclick = () => ask('Delete this contractor? Their expenses in Job costs stay.', () => { put(h, null); location.hash = 'contractors'; });
+}
+
+/* =========================================================================
+   Cost estimator — pick a job, enter sizes, get priced line items → estimate
+   ========================================================================= */
+const CALC = () => window.MRR_CALC;
+let CS = null; // calculator state {job, v, fin, over, to}
+function calcState(to) {
+  const M = CALC(); if (!M) return null;
+  if (!CS) { let saved = null; try { saved = JSON.parse(localStorage.getItem('mt_calc') || 'null'); } catch (e) {}
+    CS = saved && M.jobs.some(j => j.id === saved.job) ? {...saved, over: {}} : {job: 'shower', v: {}, fin: 'standard', over: {}}; }
+  CS.to = to || '';
+  const job = M.jobs.find(j => j.id === CS.job) || M.jobs[0];
+  job.inputs.forEach(i => { if (CS.v[job.id + ':' + i.k] === undefined) CS.v[job.id + ':' + i.k] = i.def; });
+  return job;
+}
+const calcVals = job => { const v = {}; job.inputs.forEach(i => { const x = CS.v[job.id + ':' + i.k]; v[i.k] = i.type === 'yes' ? !!x : i.type === 'select' ? String(x) : num(x); }); return v; };
+const calcSave = () => { try { localStorage.setItem('mt_calc', JSON.stringify({job: CS.job, v: CS.v, fin: CS.fin})); } catch (e) {} };
+function calcTotals(lines, est) {
+  const s = est || set(), on = lines.filter(l => l.on), sum = c => on.filter(l => (c === 'Material') === (l.cat === 'Material')).reduce((a, l) => a + l.qty * l.rate, 0);
+  const lab = sum('Labor'), mat = sum('Material'), mo = s.markupOn || 'mat', mkM = mat * num(s.markup) / 100, mkL = mo === 'both' ? lab * num(s.laborMarkup) / 100 : 0;
+  return {lab, mat, mkM, mkL, total: lab + mat + mkM + mkL, cost: lab + mat};
+}
+function calcPast(job) {
+  const kw = job.kw || [];
+  return recs('est').filter(e => { const t = [e.title, ...(e.items || []).map(i => i.desc)].join(' ').toLowerCase(); return kw.some(k => t.includes(k)); })
+    .map(e => ({...e, tot: calc(e).total})).filter(e => e.tot > 0).sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 6);
+}
+function calculator(to) {
+  const M = CALC(); if (!M) { $('#app').innerHTML = '<div class="card"><p>The estimator is still loading — refresh the page.</p></div>'; return; }
+  const job = calcState(to), v = calcVals(job), book = set().priceBook || {}, tgt = to && S.recs[to] ? {...S.recs[to], id: to} : null;
+  const lines = M.build(job, v, CS.fin, book, CS.over), T = calcTotals(lines, tgt), areaV = job.area ? v[job.area] : 0, past = calcPast(job);
+  const cs = recs('cust').sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  const inp = i => { const val = CS.v[job.id + ':' + i.k], id = 'ci_' + i.k;
+    if (i.type === 'yes') return `<label class="ci-yes"><input type="checkbox" id="${id}" data-ci="${i.k}" ${val ? 'checked' : ''}> ${esc(i.label)}</label>`;
+    if (i.type === 'select') return `<div><label for="${id}">${esc(i.label)}</label><select id="${id}" data-ci="${i.k}">${i.opts.map(([a, b]) => `<option value="${esc(a)}" ${String(val) === a ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select></div>`;
+    return `<div><label for="${id}">${esc(i.label)}</label><div class="ci-u"><input id="${id}" data-ci="${i.k}" inputmode="decimal" value="${esc(val)}"><span>${esc(i.unit || '')}</span></div></div>`; };
+  const row = (l, i) => `<tr class="${l.on ? '' : 'off'}"><td class="x"><input type="checkbox" data-on="${l.key}" ${l.on ? 'checked' : ''} aria-label="Include ${esc(l.desc)}"></td>
+    <td><b>${esc(l.desc)}</b>${l.saved ? ' <span class="pill p-Approved" title="Your saved price">your price</span>' : ''}</td>
+    <td><input data-cq="${l.key}" inputmode="decimal" value="${esc(l.qty)}" aria-label="Quantity"></td><td class="note">${esc(l.unit)}</td>
+    <td><input data-cr="${l.key}" inputmode="decimal" value="${esc(l.rate)}" aria-label="Rate"></td><td class="num">${money(l.qty * l.rate)}</td></tr>`;
+  const sect = (cat, title) => { const ls = lines.filter(l => (cat === 'Material') === (l.cat === 'Material')); return `<tr class="ct-h"><td colspan="6">${title}</td></tr>${ls.map(row).join('')}`; };
+  $('#app').innerHTML = `<div class="row"><div><h1>Cost estimator</h1><p class="note">Pick a job, enter the measurements, and adjust any price. Then turn it into an estimate.</p></div><span class="sp"></span>${tgt ? `<a class="btn ghost" href="#${esc(to)}">← Back to ${esc(tgt.no)}</a>` : ''}</div>
+  <div class="ct-jobs sec">${M.jobs.map(j => `<button class="ct-job ${j.id === job.id ? 'on' : ''}" data-job="${j.id}"><span>${j.icon}</span>${esc(j.name)}</button>`).join('')}</div>
+  <div class="ed sec"><div>
+    <div class="card"><div class="row"><h2>${job.icon} ${esc(job.name)} — measurements</h2><span class="sp"></span><div class="seg" id="cfin">${Object.entries(M.FIN).map(([k, f]) => `<button data-fin="${k}" class="${CS.fin === k ? 'on' : ''}">${f.label}</button>`).join('')}</div></div>
+      <div class="ci-grid sec">${job.inputs.map(inp).join('')}</div>
+      <p class="note sec">Finish level changes material prices (Basic ×0.8, Premium ×1.6) and premium labor (×1.15). Items marked "your price" use prices you saved.</p></div>
+    <div class="card sec"><div class="row"><h2>Line items</h2><span class="sp"></span><button class="btn sm" id="cReset">Reset quantities &amp; prices</button></div>
+      <div class="ct-wrap"><table class="list ct sec"><thead><tr><th></th><th>Item</th><th>Qty</th><th>Unit</th><th>Rate</th><th class="num">Amount</th></tr></thead><tbody>${sect('Labor', 'Labor &amp; services')}${sect('Material', 'Materials (your cost)')}</tbody></table></div>
+      <div class="row sec"><button class="btn sm" id="cBook">💾 Save these rates as my prices</button><span class="note">Next time, this job starts with your prices.</span></div></div>
+    <div class="card sec"><h2>Compare with market prices</h2><p class="note">Homewyse shows what contractors typically charge. Enter your zip (e.g. 83686) and size on their page. Reference only — nothing is copied into MTreno.</p>
+      <div class="row sec" style="flex-wrap:wrap;gap:8px">${(job.market || []).map(([l, u]) => `<a class="btn sm" href="${esc(u)}" target="_blank" rel="noopener">${esc(l)} ↗</a>`).join('')}</div></div>
+  </div>
+  <div class="rail"><div class="card"><div class="note">Customer price</div><div class="total">${money(T.total)}</div>
+    ${areaV ? `<p class="note">${money(T.total / areaV)} per sq ft of ${esc((job.inputs.find(i => i.k === job.area) || {}).label || 'area').toLowerCase()}</p>` : ''}
+    <div class="tl"><span>Labor &amp; services</span><span>${money(T.lab + T.mkL)}</span></div><div class="tl"><span>Materials</span><span>${money(T.mat + T.mkM)}</span></div>
+    ${T.mkM || T.mkL ? `<div class="tl int"><span>incl. your markup</span><span>${money(T.mkM + T.mkL)}</span></div>` : ''}
+    <div class="tl int"><span>Your cost (labor + materials)</span><span>${money(T.cost)}</span></div>
+    <div class="tl b"><span>Total</span><span>${money(T.total)}</span></div>
+    <p class="note sec">Markup: ${num((tgt || set()).markup)}% on ${(tgt || set()).markupOn === 'both' ? `materials, ${num((tgt || set()).laborMarkup)}% on labor` : 'materials'}${tgt ? ` (from ${esc(tgt.no)})` : ' (from Settings)'}.</p>
+    ${tgt ? `<button class="btn pri sec" id="cAdd" style="width:100%">+ Add to ${esc(tgt.no)}</button>`
+      : `<label for="cCust" class="sec">Customer</label><select id="cCust"><option value="">Choose later</option>${cs.map(c => `<option value="${esc(c.id)}">${esc(c.name || 'Customer')}</option>`).join('')}</select>
+         <button class="btn pri sec" id="cNew" style="width:100%">Create estimate</button>`}
+  </div>
+  <div class="card sec"><h2>Your past ${esc(job.name.toLowerCase())} jobs</h2>${past.length ? past.map(e => `<a class="past" href="#${esc(e.id)}"><span><b>${esc(custName(e.cust) || 'Customer')}</b><br><span class="note">${esc(e.no)} · ${esc(fmtD(e.date))} · ${esc(e.status || '')}</span></span><b>${money(e.tot)}</b></a>`).join('') : '<p class="note">No similar estimates yet.</p>'}</div></div></div>`;
+  // events
+  document.querySelectorAll('[data-job]').forEach(b => b.onclick = () => { CS.job = b.dataset.job; CS.over = {}; calcSave(); calculator(to); });
+  document.querySelectorAll('[data-fin]').forEach(b => b.onclick = () => { CS.fin = b.dataset.fin; Object.values(CS.over).forEach(o => delete o.r); calcSave(); calculator(to); });
+  const redraw = (sel) => { calculator(to); const el = sel && document.querySelector(sel); if (el) { el.focus(); if (el.setSelectionRange && el.value != null) try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} } };
+  let t; const later = (fn, sel) => { clearTimeout(t); t = setTimeout(() => { fn(); redraw(sel); }, 450); };
+  document.querySelectorAll('[data-ci]').forEach(x => { const k = job.id + ':' + x.dataset.ci;
+    if (x.type === 'checkbox' || x.tagName === 'SELECT') x.onchange = () => { CS.v[k] = x.type === 'checkbox' ? x.checked : x.value; CS.over = {}; calcSave(); calculator(to); };
+    else x.oninput = () => later(() => { CS.v[k] = x.value; Object.values(CS.over).forEach(o => delete o.q); calcSave(); }, `[data-ci="${x.dataset.ci}"]`); });
+  const ov = k => (CS.over[k] = CS.over[k] || {});
+  document.querySelectorAll('[data-on]').forEach(x => x.onchange = () => { ov(x.dataset.on).off = !x.checked; calculator(to); });
+  document.querySelectorAll('[data-cq]').forEach(x => x.oninput = () => later(() => { ov(x.dataset.cq).q = num(x.value); }, `[data-cq="${x.dataset.cq}"]`));
+  document.querySelectorAll('[data-cr]').forEach(x => x.oninput = () => later(() => { ov(x.dataset.cr).r = num(x.value); }, `[data-cr="${x.dataset.cr}"]`));
+  $('#cReset').onclick = () => { CS.over = {}; calculator(to); };
+  $('#cBook').onclick = () => { const f = M.FIN[CS.fin], bk = {...(set().priceBook || {})}; let n = 0;
+    lines.forEach(l => { const base = Math.round(l.rate / (l.mult || 1) * 100) / 100; if (Math.abs(base - l.def) > 0.004) { bk[l.bk] = base; n++; } else if (bk[l.bk] != null) { delete bk[l.bk]; n++; } });
+    put('settings', {...set(), priceBook: bk}); Object.values(CS.over).forEach(o => delete o.r); toast(n ? `Saved ${n} price${n === 1 ? '' : 's'} for ${job.name}` + (f.mat !== 1 || f.lab !== 1 ? ` (as Standard prices)` : '') : 'Prices match the defaults — nothing to save'); calculator(to); };
+  const items = () => lines.filter(l => l.on && l.qty > 0).map(l => ({cat: l.cat, desc: l.desc, qty: l.qty, unit: l.unit, rate: l.rate, notes: l.notes || ''}));
+  if ($('#cNew')) $('#cNew').onclick = () => { const its = items(); if (!its.length) return toast('Turn on at least one line item');
+    const cust = $('#cCust').value, s = set(), id = 'e-' + uid();
+    put(id, applyPlan({kind: 'est', no: nextNo('est', 'EST-'), cust, title: job.name, addr: cust ? (S.recs[cust]?.addr || '') : '', date: today(), valid: addDays(today(), num(s.validDays) || 30), status: 'Draft',
+      items: its, markup: s.markup, markupOn: s.markupOn || 'mat', laborMarkup: s.laborMarkup, tax: 0, taxMatOnly: false, deposit: s.deposit, discount: 0, terms: s.terms, notes: '', created: today(), updated: new Date().toISOString()}, s.payPlan, s));
+    CS.over = {}; draft = null; location.hash = id; toast('Estimate created from the estimator'); };
+  if ($('#cAdd')) $('#cAdd').onclick = () => { const its = items(); if (!its.length) return toast('Turn on at least one line item');
+    const r = S.recs[to], keep = (r.items || []).filter(i => String(i.desc || '').trim() || num(i.rate));
+    put(to, {...r, items: keep.concat(its), title: r.title || job.name, updated: new Date().toISOString()}); CS.over = {}; draft = null; location.hash = to; toast(`Added ${its.length} line items`); };
 }
 
 /* =========================================================================
