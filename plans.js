@@ -197,23 +197,74 @@ function thumb(P, w = 260, h = 160) {
     ${P.items.filter(i => !TYPES[i.t]?.upper).map(i => `<g transform="translate(${i.x} ${i.y}) rotate(${i.rot || 0})"><rect x="${-i.w / 2}" y="${-i.d / 2}" width="${i.w}" height="${i.d}" class="pl-th-i"/></g>`).join('')}
     ${P.walls.map(w => `<line x1="${w.a[0]}" y1="${w.a[1]}" x2="${w.b[0]}" y2="${w.b[1]}" stroke-width="${w.th || TH}" class="pl-th-w"/>`).join('')}</svg>`;
 }
+/* ---------- projects: a drawing belongs to an estimate (job) or to a project folder you name ---------- */
+const projKey = p => p.estId && A.S().recs[p.estId] ? p.estId : p.folder ? 'f:' + p.folder : '';
+function projName(k) { if (!k) return 'Not in a project'; if (k.startsWith('f:')) return k.slice(2); const e = A.S().recs[k]; return e ? `${A.custName(e.cust) || 'Customer'} — ${e.title || e.no}` : 'Project'; }
+function projSub(k) { if (!k) return 'Drawings without a project'; if (k.startsWith('f:')) return 'Project'; const e = A.S().recs[k]; return e ? `${e.no} · ${e.status || ''}` : ''; }
+// Options for a "Project" dropdown: your named projects, then estimates/jobs
+function projOptions(cur) {
+  const folders = [...new Set(A.recs('plan').map(p => p.folder).concat(cur && cur.startsWith('f:') ? [cur.slice(2)] : []).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const ests = A.recs('est').sort((a, b) => (A.custName(a.cust) || '').localeCompare(A.custName(b.cust) || '') || String(b.no || '').localeCompare(String(a.no || '')));
+  const o = (v, l) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
+  return o('', '— Not in a project —') + `<option value="__new">+ New project…</option>`
+    + (folders.length ? `<optgroup label="My projects">${folders.map(f => o('f:' + f, f)).join('')}</optgroup>` : '')
+    + (ests.length ? `<optgroup label="Jobs (estimates)">${ests.map(e => o(e.id, `${A.custName(e.cust) || 'Customer'} — ${e.title || e.no} (${e.no})`)).join('')}</optgroup>` : '');
+}
+// Apply a project choice to a plan; '__new' asks for a name. Calls done() when finished.
+function pickProject(P0, v, done) {
+  if (v === '__new') { A.modal(`<h2>New project</h2><div class="sec"><label for="npj">Project name</label><input id="npj" placeholder="e.g. Smith basement finish"></div>
+      <p class="note sec">Use this for jobs that don’t have an estimate yet. You can link the drawings to an estimate later.</p>
+      <div class="row sec"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="npj_ok">Create project</button></div>`);
+    setTimeout(() => $('#npj') && $('#npj').focus(), 30);
+    $('#npj_ok').onclick = () => { const n = $('#npj').value.trim(); if (!n) return $('#npj').focus(); $('#layer').innerHTML = ''; P0.folder = n.slice(0, 80); P0.estId = ''; done(); };
+    return; }
+  if (v.startsWith('f:')) { P0.folder = v.slice(2); P0.estId = ''; }
+  else if (v) { P0.estId = v; P0.folder = ''; const e = A.S().recs[v]; if (e && e.cust) P0.cust = e.cust; }
+  else { P0.estId = ''; P0.folder = ''; }
+  done();
+}
+let curProj; // selected project on the Plans tab (undefined = none picked)
 function list() {
   const ps = A.recs('plan').sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
-  $('#app').innerHTML = `<div class="row"><div><h1>Floor plans</h1><p class="note">Sketch a room or a whole house, see it in 3D, try finishes, and get a takeoff and design ideas.</p></div><span class="sp"></span><button class="btn pri" id="plNew">+ New plan</button></div>
-    ${ps.length ? `<div class="pl-cards sec">${ps.map(p => `<a class="card pl-card" href="#${esc(p.id)}">${thumb(p)}<b>${esc(p.name || 'Plan')}</b><span class="note">${esc(A.custName(p.cust) || 'No customer')} · ${esc(A.fmtD(String(p.updated || p.created || '').slice(0, 10)))}</span></a>`).join('')}</div>`
-      : `<div class="card sec empty"><h2>No plans yet</h2><p>Start from a template — a bathroom, kitchen, bedroom or a small house — or draw from scratch.</p><button class="btn pri sec" id="plNew2">+ New plan</button></div>`}`;
-  $('#plNew').onclick = () => newPlanModal(); if ($('#plNew2')) $('#plNew2').onclick = () => newPlanModal();
+  const groups = {}; ps.forEach(p => { const k = projKey(p); (groups[k] = groups[k] || []).push(p); });
+  const keys = Object.keys(groups).filter(k => k).sort((a, b) => (groups[b][0].updated || '').localeCompare(groups[a][0].updated || ''));
+  if (curProj !== undefined && !groups[curProj] && curProj !== '' && !(curProj.startsWith('f:') || A.S().recs[curProj])) curProj = undefined;
+  if (curProj === undefined && innerWidth > 760) curProj = keys[0] ?? (groups[''] ? '' : undefined);
+  const row = k => `<button class="td-job ${curProj === k ? 'on' : ''} ${k ? '' : 'gen'}" data-pj="${esc(k)}"><span class="td-n"><b>${esc(projName(k))}</b><span class="note">${esc(projSub(k))}</span></span><span class="td-c">${(groups[k] || []).length}</span></button>`;
+  const cards = arr => `<div class="pl-cards sec">${arr.map(p => `<a class="card pl-card" href="#${esc(p.id)}">${thumb(p)}<b>${esc(p.name || 'Plan')}</b><span class="note">${esc(A.fmtD(String(p.updated || p.created || '').slice(0, 10)))}${p.cust && !p.estId ? ' · ' + esc(A.custName(p.cust)) : ''}</span></a>`).join('')}</div>`;
+  let main = '<div class="td-empty"><div><h2>Pick a project</h2><p class="note">Choose a project on the left to see its drawings.</p></div></div>';
+  if (curProj !== undefined) { const arr = groups[curProj] || [], e = curProj && !curProj.startsWith('f:') && A.S().recs[curProj];
+    main = `<div class="row"><button class="btn ghost sm td-back" data-pj="__back">← All projects</button></div>
+      <div class="row"><div><h2>${esc(projName(curProj))}</h2><div class="note">${arr.length} drawing${arr.length === 1 ? '' : 's'}${e ? ` · <a href="#${esc(curProj)}">Open ${esc(e.no)}</a>` : ''}</div></div><span class="sp"></span>
+        ${curProj.startsWith('f:') ? `<button class="btn sm ghost" id="pjRen">Rename</button>` : ''}<button class="btn sm pri" id="pjNew">+ New drawing here</button></div>
+      ${arr.length ? cards(arr) : '<p class="note sec">No drawings in this project yet.</p>'}`; }
+  $('#app').innerHTML = `<div class="row"><div><h1>Floor plans</h1><p class="note">Sketch a room or a whole house, see it in 3D, try finishes, and get a takeoff and design ideas. Drawings are organized by project.</p></div><span class="sp"></span><button class="btn pri" id="plNew">+ New drawing</button></div>
+    ${ps.length ? `<div class="td-wrap ${curProj !== undefined ? 'picked' : ''}"><div class="card td-side">${keys.length ? `<div class="td-h">Projects</div>${keys.map(row).join('')}` : ''}${groups[''] ? row('') : ''}
+        <button class="btn sm ghost" id="pjAdd" style="margin:8px 6px">+ New project</button></div><div class="card td-main">${main}</div></div>`
+      : `<div class="card sec empty"><h2>No drawings yet</h2><p>Start from a template — a bathroom, kitchen, bedroom or a small house — or draw from scratch. Put each drawing in a project (a job or estimate) to keep things organized.</p><button class="btn pri sec" id="plNew2">+ New drawing</button></div>`}`;
+  document.querySelectorAll('[data-pj]').forEach(b => b.onclick = () => { curProj = b.dataset.pj === '__back' ? undefined : b.dataset.pj; list(); scrollTo(0, 0); });
+  $('#plNew').onclick = () => newPlanModal(curProj !== undefined ? {proj: curProj} : {}); if ($('#plNew2')) $('#plNew2').onclick = () => newPlanModal();
+  if ($('#pjNew')) $('#pjNew').onclick = () => newPlanModal({proj: curProj});
+  if ($('#pjAdd')) $('#pjAdd').onclick = () => { const tmp = {}; pickProject(tmp, '__new', () => newPlanModal({proj: 'f:' + tmp.folder, name: tmp.folder})); };
+  if ($('#pjRen')) $('#pjRen').onclick = () => { const old = curProj.slice(2); A.modal(`<h2>Rename project</h2><div class="sec"><label for="rpj">Project name</label><input id="rpj" value="${esc(old)}"></div><div class="row sec"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="rpj_ok">Save</button></div>`);
+    $('#rpj_ok').onclick = () => { const n = $('#rpj').value.trim().slice(0, 80); if (!n) return; A.recs('plan').filter(p => p.folder === old).forEach(p => { const {id: pid, ...d} = p; A.put(pid, {...d, folder: n, updated: new Date().toISOString()}); }); $('#layer').innerHTML = ''; curProj = 'f:' + n; list(); }; };
 }
 function newPlanModal(pre = {}) {
   const cs = A.recs('cust').sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  A.modal(`<h2>New floor plan</h2>
-    <div class="sec"><label for="np_name">Name</label><input id="np_name" value="${esc(pre.name || '')}" placeholder="e.g. Smith hall bath"></div>
-    <div class="sec"><label for="np_c">Customer (optional)</label><select id="np_c"><option value="">— None —</option>${cs.map(c => `<option value="${esc(c.id)}" ${c.id === pre.cust ? 'selected' : ''}>${esc(c.name || 'Customer')}</option>`).join('')}</select></div>
+  const proj = pre.proj !== undefined ? pre.proj : pre.estId || '';
+  A.modal(`<h2>New drawing</h2>
+    <div class="grid2 sec"><div><label for="np_name">Name</label><input id="np_name" value="${esc(pre.name || '')}" placeholder="e.g. Existing layout, Proposed kitchen"></div>
+      <div><label for="np_p">Project</label><select id="np_p">${projOptions(proj)}</select></div></div>
+    <div class="sec"><label for="np_c">Customer (optional)</label><select id="np_c"><option value="">— None —</option>${cs.map(c => `<option value="${esc(c.id)}" ${c.id === (pre.cust || (A.S().recs[proj] || {}).cust) ? 'selected' : ''}>${esc(c.name || 'Customer')}</option>`).join('')}</select></div>
     <label class="sec">Start from</label><div class="pl-tpls">${TEMPLATES.map(([k, l, d], i) => `<label class="pl-tpl"><input type="radio" name="np_t" value="${k}" ${i === (pre.tpl ? TEMPLATES.findIndex(t => t[0] === pre.tpl) : 2) ? 'checked' : ''}><span>${thumb(fromTemplate(k, {}), 120, 80)}<b>${esc(l)}</b><small class="note">${esc(d)}</small></span></label>`).join('')}</div>
-    <div class="row sec"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="np_ok">Create plan</button></div>`);
+    <div class="row sec"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="np_ok">Create drawing</button></div>`);
+  const keep = () => ({name: $('#np_name').value, cust: $('#np_c').value, tpl: (document.querySelector('[name=np_t]:checked') || {}).value});
+  $('#np_p').onchange = () => { const v = $('#np_p').value, e = A.S().recs[v]; if (e && e.cust) $('#np_c').value = e.cust;
+    if (v === '__new') { const k = keep(), tmp = {}; pickProject(tmp, '__new', () => newPlanModal({...k, proj: 'f:' + tmp.folder})); } };
   $('#np_ok').onclick = () => { const k = (document.querySelector('[name=np_t]:checked') || {}).value || 'blank';
-    const P = fromTemplate(k, {name: $('#np_name').value.trim(), cust: $('#np_c').value, estId: pre.estId || ''}); const id = 'p-' + uid();
-    A.put(id, P); $('#layer').innerHTML = ''; location.hash = id; };
+    const P = fromTemplate(k, {name: $('#np_name').value.trim(), cust: $('#np_c').value}); pickProject(P, $('#np_p').value === '__new' ? '' : $('#np_p').value, () => {});
+    if (!P.cust && $('#np_c').value) P.cust = $('#np_c').value; const nid = 'p-' + uid();
+    A.put(nid, P); curProj = projKey({...P}); $('#layer').innerHTML = ''; location.hash = nid; };
 }
 
 /* =========================================================================
@@ -229,7 +280,7 @@ function editor(h) {
     sel = null; tool = 'select'; chain = null; hist = []; fut = []; ideas = P.ideas || null; V = null; }
   if (!mode) mode = innerWidth >= 1000 ? 'split' : 'plan';
   const cs = A.recs('cust').sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  $('#app').innerHTML = `<div class="row pl-top"><a class="btn ghost" href="#plans">← Plans</a><input id="plName" class="pl-name" value="${esc(P.name)}" aria-label="Plan name"><span class="note" id="plSv">Saved</span><span class="sp"></span>
+  $('#app').innerHTML = `<div class="row pl-top"><a class="btn ghost" href="#plans" id="plBack">← ${esc(projKey(P) ? projName(projKey(P)).slice(0, 28) : 'Plans')}</a><input id="plName" class="pl-name" value="${esc(P.name)}" aria-label="Plan name"><span class="note" id="plSv">Saved</span><span class="sp"></span>
       <button class="btn sm" id="plUndo" title="Undo (Ctrl+Z)">↶ Undo</button><button class="btn sm" id="plRedo" title="Redo">↷</button>
       <div class="seg pl-mode">${[['plan', '2D plan'], ['split', 'Both'], ['3d', '3D']].map(([k, l]) => `<button data-mode="${k}" class="${mode === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
     <div class="pl-wrap m-${mode} sec">
@@ -249,6 +300,7 @@ function editor(h) {
     <div class="pl-bottom sec"><div class="card" id="plInsp"></div>
       <div class="card"><div class="seg pl-stabs">${[['look', '🎨 Finishes'], ['take', '📏 Takeoff'], ['ideas', '✨ Checks & ideas']].map(([k, l]) => `<button data-stab="${k}" class="${sideTab === k ? 'on' : ''}">${l}</button>`).join('')}</div><div id="plSide" class="sec"></div></div></div>`;
   $('#plName').oninput = () => { P.name = $('#plName').value; save(); };
+  $('#plBack').onclick = () => { curProj = projKey(P); };
   $('#plUndo').onclick = undo; $('#plRedo').onclick = redo;
   document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { mode = b.dataset.mode; editor(id); });
   document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
@@ -475,14 +527,15 @@ function drawInsp() {
   if (!o) { const cs = A.recs('cust').sort((a, b) => (a.name || '').localeCompare(b.name || '')), es = A.recs('est').filter(e => !P.cust || e.cust === P.cust).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     el.innerHTML = `<h2>Plan details</h2><p class="note">Tap a wall, door, item or room on the plan to change it.</p>
       <div class="grid2 sec"><div><label for="pi_c">Customer</label><select id="pi_c"><option value="">— None —</option>${cs.map(c => `<option value="${esc(c.id)}" ${c.id === P.cust ? 'selected' : ''}>${esc(c.name || 'Customer')}</option>`).join('')}</select></div>
-        <div><label for="pi_e">Estimate</label><select id="pi_e"><option value="">— None —</option>${es.map(e => `<option value="${esc(e.id)}" ${e.id === P.estId ? 'selected' : ''}>${esc(e.no)} · ${esc(e.title || A.custName(e.cust) || '')}</option>`).join('')}</select></div>
+        <div><label for="pi_e">Project</label><select id="pi_e">${projOptions(projKey(P))}</select></div>
         ${lenIn('pi_h', P.wallH || 8, 'Ceiling height')}<div><label>&nbsp;</label>${P.estId && A.S().recs[P.estId] ? `<a class="btn" style="width:100%" href="#${esc(P.estId)}">Open ${esc(A.S().recs[P.estId].no)}</a>` : ''}</div></div>
       <div class="sec"><label for="pi_n">Notes</label><textarea id="pi_n" rows="3" placeholder="Measurements to confirm, customer wishes…">${esc(P.notes || '')}</textarea></div>
-      <div class="row sec"><button class="btn sm" id="pi_fit">⤢ Fit plan on screen</button><span class="sp"></span><button class="btn sm ghost" id="pi_del" style="color:var(--bad)">Delete plan</button></div>`;
-    $('#pi_c').onchange = () => { P.cust = $('#pi_c').value; if (P.estId && A.S().recs[P.estId]?.cust !== P.cust) P.estId = ''; save(); drawInsp(); };
-    $('#pi_e').onchange = () => { P.estId = $('#pi_e').value; const e = A.S().recs[P.estId]; if (e && !P.cust) P.cust = e.cust || ''; save(); drawInsp(); };
+      <div class="row sec"><button class="btn sm" id="pi_fit">⤢ Fit plan on screen</button><button class="btn sm" id="pi_dup" title="Make a copy — handy for Existing vs. Proposed">⧉ Duplicate drawing</button><span class="sp"></span><button class="btn sm ghost" id="pi_del" style="color:var(--bad)">Delete plan</button></div>`;
+    $('#pi_c').onchange = () => { P.cust = $('#pi_c').value; save(); drawInsp(); };
+    $('#pi_e').onchange = () => pickProject(P, $('#pi_e').value, () => { curProj = projKey(P); save(); drawInsp(); A.toast(P.estId || P.folder ? 'Moved to ' + projName(projKey(P)) : 'Removed from project'); });
     onLen('pi_h', v => P.wallH = Math.min(20, Math.max(6, v))); $('#pi_n').oninput = () => { P.notes = $('#pi_n').value; save(); };
-    $('#pi_fit').onclick = () => { fit(); draw(); }; $('#pi_del').onclick = () => A.ask(`Delete the plan “${P.name}”? This can’t be undone.`, () => { clearTimeout(saveT); saveT = null; A.put(id, null); id = null; P = null; location.hash = 'plans'; });
+    $('#pi_fit').onclick = () => { fit(); draw(); };
+    $('#pi_dup').onclick = () => { flush(); const c = JSON.parse(JSON.stringify(P)); c.name = (P.name || 'Plan') + ' (copy)'; c.created = c.updated = new Date().toISOString(); delete c.ideas; const nid = 'p-' + uid(); A.put(nid, c); A.toast('Copy made — rename it, e.g. “Proposed”'); location.hash = nid; }; $('#pi_del').onclick = () => A.ask(`Delete the plan “${P.name}”? This can’t be undone.`, () => { clearTimeout(saveT); saveT = null; A.put(id, null); id = null; P = null; location.hash = 'plans'; });
     return; }
   const del = `<button class="btn sm ghost" id="pi_x" style="color:var(--bad)">🗑 Delete</button>`;
   if (sel.k === 'wall') { const {L} = winfo(o);
@@ -873,5 +926,5 @@ function bind3d(el) {
   el.onwheel = e => { e.preventDefault(); if (R.cam.mode === 'walk') step(-e.deltaY * 0.01); else R.cam.r = Math.max(3, Math.min(300, R.cam.r * Math.exp(e.deltaY * 0.0012))); req(); };
 }
 
-return {init, list, editor, newPlanModal, TYPES, FLOORS, _t: {fromTemplate, checks: () => checks(), takeoff: () => takeoff(), setP: x => { P = x; }, planText: () => planText()}};
+return {init, list, editor, newPlanModal, openProject: k => { curProj = k; if (location.hash === '#plans') list(); else location.hash = 'plans'; }, TYPES, FLOORS, _t: {fromTemplate, checks: () => checks(), takeoff: () => takeoff(), setP: x => { P = x; }, planText: () => planText()}};
 })();

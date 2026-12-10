@@ -612,7 +612,7 @@ function editor(h) {
   $('#pvTop').onclick = () => { flush(); location.hash = 'v-' + h; };
   if ($('#calcTop')) $('#calcTop').onclick = () => { flush(); draft = null; location.hash = 'calc-' + h; };
   if ($('#planTop')) $('#planTop').onclick = () => { flush(); const pl = recs('plan').filter(p => p.estId === h).sort((a, b) => (b.updated || '').localeCompare(a.updated || ''))[0];
-    if (pl) location.hash = pl.id; else if (window.MTPlans) MTPlans.newPlanModal({name: d.title || d.no, cust: d.cust, estId: h}); };
+    if (pl && window.MTPlans) MTPlans.openProject(h); else if (window.MTPlans) MTPlans.newPlanModal({name: 'Existing layout', cust: d.cust, estId: h}); };
   photoEditor(d, h, ch);
   if ($('#svd')) $('#svd').onclick = () => { flush(); toast('Draft saved — nothing was sent'); };
   if ($('#msg')) $('#msg').onclick = () => { const c = calc(d), s = set(), nm = (custName(d.cust) || '').split(' ')[0];
