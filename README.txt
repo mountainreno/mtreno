@@ -14,6 +14,7 @@ WHERE THINGS LIVE
 FILES
   index.html, app.js, style.css   the app you use (estimates, invoices, customers, settings)
   approve.html                    the page customers open to approve & sign
+  plans.js                        Plans tab: 2D floor-plan sketcher, 3D view, takeoff, layout checks, AI ideas
   common.js                       shared math (totals, tax, markup) used by both
   config.js                       Supabase address + public key (safe to be public; data is locked by database rules)
   sw.js, manifest.webmanifest     lets it install on a phone home screen and open fast
@@ -28,3 +29,9 @@ GOOD TO KNOW
 - Supabase free projects pause after about a week with no use. Open the app weekly, or restore it with
   one click in the Supabase dashboard — data is kept.
 - Sign in with email + password (set it under Settings). The emailed link is a backup; Supabase free email allows only a few per hour.
+
+FLOOR PLANS (Plans tab)
+- Draw walls/rooms, add doors, windows, fixtures and furniture; see it live in 3D (orbit, top, walk through).
+- The 3D engine (three.js) loads from the internet the first time you open a 3D view.
+- "Get design ideas" uses the ai-estimate Supabase function (mode plan_ideas). After changing
+  supabase/functions/ai-estimate/index.ts, redeploy that function in Supabase.

@@ -37,7 +37,7 @@ async function load() {
   else if (!st.noTax) dropSalesTax();
   const first = !loaded; loaded = true; if (window.__stuck) clearTimeout(window.__stuck);
   const h = location.hash.slice(1) || 'home';
-  if (first || (['home','estimates','invoices','customers','workorders','calendar','todos','jobs'].includes(h) && !document.activeElement?.matches('input,textarea,select'))) route();
+  if (first || (['home','estimates','invoices','customers','workorders','calendar','todos','jobs','plans'].includes(h) && !document.activeElement?.matches('input,textarea,select'))) route();
   else if (draft && S.recs[draft.id] && !dirty) { // pick up a customer's online approval
     const srv = S.recs[draft.id]; if (srv.status !== draft.status || srv.signedBy !== draft.signedBy) { draft = null; route(); }
   }
@@ -103,7 +103,7 @@ const views = {home, estimates, invoices, customers, settings, workorders};
 function route() {
   if (!loaded) return;
   const h = location.hash.slice(1) || 'home';
-  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + (h.startsWith('calc') ? 'calc' : h.startsWith('j-') ? 'jobs' : h.startsWith('v-i-') ? 'invoices' : h.startsWith('v-') ? 'estimates' : h.startsWith('w-') ? 'workorders' : h.startsWith('e-') || h.startsWith('o-') ? 'estimates' : h.startsWith('i-') ? 'invoices' : h.startsWith('c-') ? 'customers' : h.startsWith('k-') ? 'contractors' : h)));
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + (h.startsWith('calc') ? 'calc' : h.startsWith('j-') ? 'jobs' : h.startsWith('v-i-') ? 'invoices' : h.startsWith('v-') ? 'estimates' : h.startsWith('w-') ? 'workorders' : h.startsWith('e-') || h.startsWith('o-') ? 'estimates' : h.startsWith('i-') ? 'invoices' : h.startsWith('c-') ? 'customers' : h.startsWith('k-') ? 'contractors' : h.startsWith('p-') ? 'plans' : h)));
   $('#coName').textContent = set().company || 'Estimates & invoices';
   { const L = $('#hdLogo'), src = set().logo; if (L) { if (src && L.getAttribute('src') !== src) L.src = src; L.hidden = !src; } }
   coSync();
@@ -113,6 +113,7 @@ function route() {
   if (h.startsWith('w-')) return woEditor(h);
   if (h.startsWith('v-')) return previewView(h.slice(2));
   if (h.startsWith('j-')) return jobView(h.slice(2));
+  if (h.startsWith('p-')) return window.MTPlans ? MTPlans.editor(h) : home();
   if (h === 'calc' || h.startsWith('calc-')) return calculator(h.slice(5));
   (views[h] || home)();
   scrollTo(0, 0);
@@ -530,7 +531,7 @@ function editor(h) {
   const back = co ? (d.fromWo && S.recs[d.fromWo] ? `<a class="btn ghost" href="#${esc(d.fromWo)}">← ${esc(S.recs[d.fromWo].no || 'Work order')}</a>` : `<a class="btn ghost" href="#${esc(d.estId)}">← ${esc(par.no || 'Estimate')}</a>`) : `<a class="btn ghost" href="#${inv ? 'invoices' : 'estimates'}">← ${inv ? 'Invoices' : 'Estimates'}</a>`;
   const myCOs = !inv && !co ? cosFor(h) : [], invEst = inv && d.estId ? d.estId : null;
   const unbilled = invEst ? approvedCOs(invEst).filter(c => !c.invoiceId) : [];
-  $('#app').innerHTML = `<div class="row">${back}<span class="sp"></span><span class="note" id="sv">Saved</span>${!inv ? `<button class="btn" id="calcTop" title="Price a job by size and add the line items here">🧮 Estimator</button>` : ''}<button class="btn pri" id="pvTop" title="See it exactly as your customer will">👁 Preview</button></div>
+  $('#app').innerHTML = `<div class="row">${back}<span class="sp"></span><span class="note" id="sv">Saved</span>${!inv ? `<button class="btn" id="calcTop" title="Price a job by size and add the line items here">🧮 Estimator</button>` : ''}${!inv && !co ? `<button class="btn" id="planTop" title="Sketch the floor plan and see it in 3D">📐 Plan</button>` : ''}<button class="btn pri" id="pvTop" title="See it exactly as your customer will">👁 Preview</button></div>
   <div class="row sec"><h1>${esc(d.no)}</h1>${d.viewedAt && (inv || d.status === 'Sent') ? `<span class="pill p-Sent" title="${esc(new Date(d.viewedAt).toLocaleString())}">Viewed ${esc(fmtD(String(d.viewedAt).slice(0, 10)))}</span>` : ''}${inv ? `<span class="pill p-${invStatus(d)}" id="ist">${invStatus(d)}</span>` : ''}${d.invoiceId ? `<a class="pill p-Approved" href="#${esc(d.invoiceId)}">Invoiced · open invoice</a>` : ''}${!d.invoiceId && d.billedInMarkate ? '<span class="pill p-Approved">Invoiced in Markate</span>' : ''}${d.markate ? '<span class="pill" title="Imported from Markate">From Markate</span>' : ''}${d.estId && S.recs[d.estId] ? `<a class="pill" href="#${esc(d.estId)}">${co ? 'Change order for' : 'From'} ${esc(S.recs[d.estId].no)}</a>` : ''}${co && d.invoiceId && S.recs[d.invoiceId] ? `<a class="pill p-Approved" href="#${esc(d.invoiceId)}">Billed on ${esc(S.recs[d.invoiceId].no)}</a>` : ''}</div>
   ${unbilled.length ? `<div class="banner sec"><b>${unbilled.length} approved change order${unbilled.length > 1 ? 's' : ''} not on this invoice yet</b> (${unbilled.map(c => esc(c.no)).join(', ')}, ${money(unbilled.reduce((a, c) => a + calc(c).total, 0))}). <button class="btn sm dark" id="addCO" style="margin-left:8px">Add to invoice</button></div>` : ''}
   ${!inv && d.respondedAt ? `<div class="banner signed sec" style="${d.status === 'Approved' ? 'border-color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,var(--pad))' : ''}"><b>${esc(d.status)} online</b> by ${esc(d.signedBy || 'customer')} on ${esc(fmtD(d.respondedAt))}${d.customerMessage ? `<div>“${esc(d.customerMessage)}”</div>` : ''}${d.signature ? `<div><img src="${esc(d.signature)}" alt="Customer signature"></div>` : ''}</div>` : ''}
@@ -610,6 +611,8 @@ function editor(h) {
   $('#pv').onclick = () => { flush(); location.hash = 'v-' + h; };
   $('#pvTop').onclick = () => { flush(); location.hash = 'v-' + h; };
   if ($('#calcTop')) $('#calcTop').onclick = () => { flush(); draft = null; location.hash = 'calc-' + h; };
+  if ($('#planTop')) $('#planTop').onclick = () => { flush(); const pl = recs('plan').filter(p => p.estId === h).sort((a, b) => (b.updated || '').localeCompare(a.updated || ''))[0];
+    if (pl) location.hash = pl.id; else if (window.MTPlans) MTPlans.newPlanModal({name: d.title || d.no, cust: d.cust, estId: h}); };
   photoEditor(d, h, ch);
   if ($('#svd')) $('#svd').onclick = () => { flush(); toast('Draft saved — nothing was sent'); };
   if ($('#msg')) $('#msg').onclick = () => { const c = calc(d), s = set(), nm = (custName(d.cust) || '').split(' ')[0];
@@ -1434,6 +1437,10 @@ views.calendar = () => { calendar(); calRefresh(); };
 views.todos = todos;
 views.jobs = jobs;
 views.contractors = contractors;
+views.plans = () => window.MTPlans ? MTPlans.list() : home();
+if (window.MTPlans) MTPlans.init({S: () => S, put, recs, custName, fmtD, money, toast, modal, ask, set, aiCall, aiErrText,
+  // Open the AI estimate builder with a description already filled in (from a floor plan's takeoff)
+  openAI: (desc, to) => { calcState(to || ''); CS.mode = 'ai'; CS.ai = {desc, photos: [], extra: ''}; calcSave(); draft = null; location.hash = to && S.recs[to] ? 'calc-' + to : 'calc'; }});
 
 boot();
 }
