@@ -117,7 +117,8 @@ const IDEAS_TOOL = {
               items: {
                 type: 'object',
                 properties: {
-                  op: { type: 'string', enum: ['set_floor', 'set_wall_paint', 'set_wall_color', 'set_cabinets', 'set_counter', 'add_item', 'remove_item', 'move_item', 'resize_item', 'add_opening', 'change_opening', 'remove_opening', 'rename_room'] },
+                  op: { type: 'string', enum: ['set_floor', 'set_wall_paint', 'set_wall_color', 'set_cabinets', 'set_counter', 'set_style', 'set_item_style', 'add_item', 'remove_item', 'move_item', 'resize_item', 'add_opening', 'change_opening', 'remove_opening', 'rename_room'] },
+                  key: { type: 'string', description: 'For set_style / set_item_style: wall, cab, island, counter, door, hw, hwFin, splash, appl (and variant or color for set_item_style)' },
                   room: { type: 'string' }, wall: { type: 'string' }, item: { type: 'string' }, opening: { type: 'string' },
                   type: { type: 'string', description: 'Item type key for add_item, or door|double|slider|pocket|opening|window for openings' },
                   value: { type: 'string', description: 'Floor key, #rrggbb color, or new room name' },
@@ -150,7 +151,11 @@ TYPES (key = name (width x depth ft)):
 ${String(b.types || '').slice(0, 6000)}
 
 FLOORS:
-${String(b.floors || '').slice(0, 2000)}`;
+${String(b.floors || '').slice(0, 2000)}
+
+FINISH OPTIONS (use set_style for the whole plan or set_item_style for one item; colors are #rrggbb):
+${String(b.styles || '').slice(0, 4000)}
+Suggest coordinated finish packages too (cabinet door style + color, hardware finish, countertop, backsplash, paint, floor) when they fit the goals.`;
   const content: unknown[] = [];
   const img = typeof b.image === 'string' ? (b.image as string).match(/^data:(image\/png|image\/jpeg);base64,(.*)$/) : null;
   if (img) content.push({ type: 'image', source: { type: 'base64', media_type: img[1], data: img[2] } });

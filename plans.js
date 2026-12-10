@@ -47,6 +47,7 @@ const CAT = [
     ['range', 'Range 30″', 2.5, 2.17, 3, {wall: 1, front: 3, appl: 1}],
     ['fridge', 'Refrigerator 36″', 3, 2.5, 5.83, {wall: 1, front: 3, appl: 1}],
     ['dw', 'Dishwasher', 2, 2, 2.83, {wall: 1, front: 2.5, appl: 1}],
+    ['hood', 'Range hood 30″', 2.5, 1.67, 2.5, {wall: 1, z: 5.25, upper: 1, hood: 1}],
     ['pantry', 'Pantry cabinet', 2, 2, 7, {cab: 1, wall: 1, front: 3}],
     ['island', 'Island 6×3', 6, 3, 3, {cab: 1, ctop: 1, around: 3.5}],
     ['island8', 'Island 8×4 with seating', 8, 4, 3, {cab: 1, ctop: 1, around: 3.5, seats: 1}],
@@ -84,20 +85,49 @@ const CAT = [
 ];
 const TYPES = {}; CAT.forEach(([g, l]) => l.forEach(([k, label, w, d, h, f]) => TYPES[k] = {k, g, label, w, d, h, ...f}));
 
-/* ---------- finishes ---------- */
+/* ---------- finishes & selections ---------- */
+// Floors: [label, base color, pattern]. Group = text before " — ".
 const FLOORS = {
-  lvp_oak: ['LVP — natural oak', '#c9a57d', 'plank'], lvp_grey: ['LVP — weathered gray', '#a8a29a', 'plank'], hw_walnut: ['Hardwood — walnut', '#6e4b32', 'plank'],
-  hw_white: ['Hardwood — white oak', '#d9c3a0', 'plank'], tile_white: ['Tile — white 12×24', '#e9e6e1', 'tile'], tile_marble: ['Tile — marble look', '#efeeea', 'marble'],
-  tile_slate: ['Tile — dark slate', '#5c6166', 'tile'], tile_hex: ['Tile — small hex (bath)', '#f2f2f0', 'small'], carpet: ['Carpet — beige', '#c9bba4', 'carpet'],
-  concrete: ['Polished concrete', '#a3a29e', 'plain'], none: ['Subfloor / unfinished', '#cdbb98', 'plain'],
+  lvp_oak: ['LVP — natural oak', '#c9a57d', 'plank'], lvp_white: ['LVP — whitewashed oak', '#ddd2c0', 'plank'], lvp_grey: ['LVP — weathered gray', '#a8a29a', 'plank'],
+  lvp_hickory: ['LVP — rustic hickory', '#a5774f', 'plank'], lvp_espresso: ['LVP — espresso', '#4f3a2c', 'plank'],
+  hw_white: ['Hardwood — white oak', '#d9c3a0', 'plank'], hw_walnut: ['Hardwood — walnut', '#6e4b32', 'plank'], hw_herring: ['Hardwood — oak herringbone', '#c79f72', 'herring'], hw_herring_dk: ['Hardwood — dark herringbone', '#6b4c35', 'herring'],
+  tile_white: ['Tile — white 12×24', '#e9e6e1', 'tile'], tile_greige: ['Tile — greige 24×24', '#cdc5b8', 'tile24'], tile_marble: ['Tile — marble look', '#efeeea', 'marble'],
+  tile_slate: ['Tile — dark slate', '#5c6166', 'tile'], tile_wood: ['Tile — wood-look plank', '#b08a64', 'plank'], tile_hex: ['Tile — small hex (bath)', '#f2f2f0', 'small'],
+  tile_checker: ['Tile — black & white checker', '#efefea', 'checker'], tile_terra: ['Tile — terracotta', '#b8673f', 'tile24'],
+  carpet: ['Carpet — beige', '#c9bba4', 'carpet'], carpet_gray: ['Carpet — soft gray', '#a9aaa8', 'carpet'],
+  concrete: ['Other — polished concrete', '#a3a29e', 'plain'], none: ['Other — subfloor / unfinished', '#cdbb98', 'plain'],
 };
-const PAINTS = [['Bright white', '#f6f5f1'], ['Warm white', '#efe9dd'], ['Greige', '#d6cfc4'], ['Soft gray', '#c9ccca'], ['Mist blue', '#c9d6dd'], ['Sage', '#b9c3a8'],
-  ['Clay', '#d1a98a'], ['Blush', '#e7cfc6'], ['Charcoal', '#4a4e52'], ['Navy', '#2e3f57'], ['Forest', '#3f5a48'], ['Black', '#26282a']];
-const CABS = [['White', '#f3f2ee'], ['Light gray', '#cfd1d0'], ['Sage', '#a9b59a'], ['Navy', '#2f4560'], ['Black', '#2b2c2e'], ['Natural oak', '#c49a6c'], ['Walnut', '#6b4a33']];
-const TOPS = [['White quartz', '#eeedea'], ['Calacatta look', '#f4f3f0'], ['Butcher block', '#c08a55'], ['Black granite', '#2d2f31'], ['Concrete', '#9c9c98']];
+const floorOpts = cur => { const g = {}; Object.entries(FLOORS).forEach(([k, f]) => { const [grp] = f[0].split(' — '); (g[grp] = g[grp] || []).push([k, (n => n[0].toUpperCase() + n.slice(1))(f[0].split(' — ')[1] || f[0])]); });
+  return Object.entries(g).map(([grp, l]) => `<optgroup label="${esc(grp)}">${l.map(([k, n]) => `<option value="${k}" ${cur === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>`).join(''); };
+const floorName = k => (FLOORS[k] || FLOORS.none)[0];
+const PAINT_GROUPS = [
+  ['Whites', [['Bright white', '#f6f5f1'], ['Warm white', '#efe9dd'], ['Alabaster', '#ede6d6'], ['Swiss coffee', '#e9e2d3']]],
+  ['Neutrals', [['Greige', '#d6cfc4'], ['Agreeable beige', '#d2c6b5'], ['Mushroom', '#bdb1a2'], ['Taupe', '#a39383']]],
+  ['Grays', [['Soft gray', '#c9ccca'], ['Repose gray', '#c3c1bb'], ['Silver', '#adb0b0'], ['Slate', '#7c8287']]],
+  ['Blues', [['Mist blue', '#c9d6dd'], ['Coastal blue', '#9db4c0'], ['Denim', '#5d7a92'], ['Navy', '#2e3f57']]],
+  ['Greens', [['Sage', '#b9c3a8'], ['Eucalyptus', '#9caf9a'], ['Olive', '#7d7e5c'], ['Forest', '#3f5a48']]],
+  ['Warm', [['Blush', '#e7cfc6'], ['Clay', '#d1a98a'], ['Terracotta', '#b56f50'], ['Mustard', '#c9a14e']]],
+  ['Darks', [['Charcoal', '#4a4e52'], ['Iron', '#3b3c3d'], ['Plum', '#5b4552'], ['Black', '#26282a']]],
+];
+const PAINTS = PAINT_GROUPS.flatMap(g => g[1]);
+const CABS = [['White', '#f3f2ee'], ['Cream', '#ece4d2'], ['Light gray', '#cfd1d0'], ['Greige', '#bfb5a7'], ['Sage', '#a9b59a'], ['Light blue', '#a9bfcc'], ['Navy', '#2f4560'],
+  ['Forest green', '#3d5546'], ['Black', '#2b2c2e'], ['Natural oak', '#c49a6c'], ['White oak', '#d2b48c'], ['Walnut', '#6b4a33'], ['Espresso', '#3e2c22']];
+const TOPS = [['White quartz', '#eeedea'], ['Calacatta look', '#f4f3f0'], ['Gray quartz', '#b8b8b5'], ['Butcher block', '#c08a55'], ['Soapstone', '#4b5052'],
+  ['Black granite', '#2d2f31'], ['Concrete', '#9c9c98'], ['Beige laminate', '#d8ccb6']];
+const DOORS = [['shaker', 'Shaker'], ['slab', 'Flat slab (modern)'], ['raised', 'Raised panel (traditional)'], ['glass', 'Glass front (wall cabinets)'], ['open', 'Open shelves (wall cabinets)']];
+const HWS = [['bar', 'Bar pulls'], ['knob', 'Knobs'], ['cup', 'Cup pulls (drawers)'], ['edge', 'Edge pulls'], ['none', 'None — push to open']];
+const HWFIN = [['Matte black', '#232323'], ['Brushed nickel', '#b9bbbb'], ['Brushed brass', '#c2a15c'], ['Polished chrome', '#dfe3e6'], ['Oil-rubbed bronze', '#4a3a2e'], ['Copper', '#b0704a']];
+const SPLASH = [['none', 'None', '', ''], ['subway', 'White subway 3×6', '#f4f3ef', 'subway'], ['subway_sage', 'Sage subway 3×6', '#a9b59a', 'subway'], ['zellige', 'Zellige (handmade)', '#e6e0d2', 'zellige'],
+  ['herring', 'Herringbone tile', '#ecebe6', 'herring'], ['hex', 'Small hexagon', '#f1f1ef', 'small'], ['marble', 'Marble slab', '#f2f1ee', 'marble'], ['match', 'Same as countertop', '', 'plain']];
+const APPL = [['stainless', 'Stainless steel'], ['black', 'Black stainless'], ['white', 'White'], ['slate', 'Slate'], ['panel', 'Panel-ready (matches cabinets)']];
+const VARIANTS = {fridge: [['french', 'French door'], ['sbs', 'Side-by-side'], ['top', 'Top freezer'], ['column', 'Column / single door']],
+  range: [['gas', 'Gas'], ['induction', 'Induction / electric'], ['pro', 'Pro-style gas']], hood: [['chimney', 'Chimney (metal)'], ['wood', 'Wood / cabinet hood'], ['plaster', 'Plaster hood']]};
+const STYLE0 = {wall: '#efe9dd', cab: '#f3f2ee', counter: '#eeedea', door: 'shaker', hw: 'bar', hwFin: '#232323', splash: 'subway', appl: 'stainless', island: ''};
 const FURN = [['Gray', '#8a939b'], ['Oatmeal', '#cbbfa9'], ['Navy', '#3a4e6b'], ['Green', '#5d7360'], ['Rust', '#a6593a'], ['Wood', '#8b6b4a'], ['White', '#efefec'], ['Black', '#333']];
+const nameOf = (list, v) => { const f = list.find(x => x[1] === v || x[0] === v); return f ? (f[0] === v ? f[1] : f[0]) : v; };
 
 /* ---------- geometry ---------- */
+const shadeHex = (hex, k) => { const n = parseInt(String(hex).replace('#', '').padEnd(6, '0').slice(0, 6), 16), c = v => Math.max(0, Math.min(255, Math.round(v * k))).toString(16).padStart(2, '0'); return '#' + c(n >> 16) + c(n >> 8 & 255) + c(n & 255); };
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const rot = (v, r) => { const c = Math.cos(r), s = Math.sin(r); return [v[0] * c - v[1] * s, v[0] * s + v[1] * c]; };
 const winfo = w => { const L = dist(w.a, w.b) || 1e-6, u = [(w.b[0] - w.a[0]) / L, (w.b[1] - w.a[1]) / L]; return {L, u, n: [-u[1], u[0]]}; };
@@ -119,7 +149,7 @@ const joint = (P, w, end) => { const p = w[end]; return P.walls.some(x => x !== 
 
 /* ---------- building blocks (used by tools and templates) ---------- */
 function newPlan(o = {}) { return {kind: 'plan', name: o.name || 'New plan', cust: o.cust || '', estId: o.estId || '', wallH: 8, walls: [], opens: [], rooms: [], items: [],
-  style: {wall: '#efe9dd', cab: '#f3f2ee', counter: '#eeedea'}, notes: '', created: new Date().toISOString(), updated: new Date().toISOString()}; }
+  style: {...STYLE0}, notes: '', created: new Date().toISOString(), updated: new Date().toISOString()}; }
 // Add a wall from a to b, skipping any stretch an existing wall already covers (so rooms can share walls)
 function addSeg(P, a, b, th = TH) {
   const L = dist(a, b); if (L < 0.25) return [];
@@ -167,7 +197,7 @@ const TEMPLATES = [
     addRoom(P, rect(0, 0, 16, 14), 'Kitchen', 'lvp_oak', EXT); addOpen(P, [9.8, 0], 'window', 3); addOpen(P, [12, 14], 'opening', 4);
     place(P, 'base', 1.8, 1); place(P, 'fridge', 4.8, 1.2); place(P, 'base24', 7.3, 1); place(P, 'sinkbase', 9.8, 1); place(P, 'dw', 12.3, 1); place(P, 'base24', 14.3, 1);
     place(P, 'base24', 1, 3.3); place(P, 'range', 1, 5.55); place(P, 'base24', 1, 7.8); place(P, 'base24', 1, 9.8);
-    place(P, 'upper24', 7.3, 0.7); place(P, 'upper24', 14.3, 0.7); place(P, 'upper24', 0.7, 3.3); place(P, 'upper24', 0.7, 7.8); place(P, 'island', 8.95, 7.85, 0, false); }],
+    place(P, 'upper24', 7.3, 0.7); place(P, 'upper24', 14.3, 0.7); place(P, 'upper24', 0.7, 3.3); place(P, 'upper24', 0.7, 7.8); place(P, 'hood', 0.8, 5.55); place(P, 'island', 8.95, 7.85, 180, false); }],
   ['bedroom', 'Bedroom 12×12', 'Queen bed, nightstands, dresser and a closet.', P => {
     addRoom(P, rect(0, 0, 12, 12), 'Bedroom', 'carpet'); addRoom(P, rect(12, 6, 3, 6), 'Closet', 'carpet');
     addOpen(P, [12, 9], 'slider', 5); addOpen(P, [2.5, 12], 'door', 2.67); addOpen(P, [6, 0], 'window', 4);
@@ -180,7 +210,7 @@ const TEMPLATES = [
     addOpen(P, [2.5, 24], 'door', 3); addOpen(P, [0, 14], 'window', 5); addOpen(P, [26, 0], 'window', 4); addOpen(P, [26, 24], 'window', 4); addOpen(P, [14, 24], 'slider', 6);
     addOpen(P, [17.2, 8], 'door', 2.5).flip = true; addOpen(P, [20, 10], 'door', 2.67).flip = true; addOpen(P, [20, 14], 'door', 2.67).flip = true;
     place(P, 'tub', 14.69, 1); place(P, 'toilet', 19, 4.2); place(P, 'vanity30', 13.8, 7);
-    place(P, 'fridge', 1.8, 1.3); place(P, 'base', 4.8, 1.1); place(P, 'sinkbase', 7.8, 1.1); place(P, 'range', 10.55, 1.2); place(P, 'island', 6.5, 8.8, 90, false);
+    place(P, 'fridge', 1.8, 1.3); place(P, 'base', 4.8, 1.1); place(P, 'sinkbase', 7.8, 1.1); place(P, 'range', 10.55, 1.2); place(P, 'hood', 10.55, 0.9); place(P, 'island', 6.5, 8.8, 90, false);
     place(P, 'rug', 9, 18.8, 0, false); place(P, 'sofa', 9, 16.85, 0, false); place(P, 'coffee', 9, 20.1, 0, false); place(P, 'tv', 9, 23.4); place(P, 'dining', 15.5, 12.5, 90, false);
     place(P, 'queen', 31, 6); place(P, 'nightstand', 31.2, 2.45); place(P, 'nightstand', 31.2, 9.55); place(P, 'full', 31, 17); place(P, 'dresser', 23.6, 23.4); }],
 ];
@@ -371,7 +401,7 @@ function itemSym(it) {
   else if (T.stairs) { const n = Math.round(d / 0.85); for (let i = 1; i < n; i++) s += L(x0, y0 + i * d / n, w / 2, y0 + i * d / n); s += L(0, d / 2 - 0.3, 0, y0 + 0.5) + `<path d="M -0.4 ${y0 + 1.1} L 0 ${y0 + 0.5} L 0.4 ${y0 + 1.1}"/>`; }
   else if (T.rug) s = `<rect x="${x0}" y="${y0}" width="${w}" height="${d}" class="pl-rug"/>`;
   else if (T.plant) s += `<circle cx="0" cy="0" r="${w / 4}"/>`;
-  const lab = {fridge: 'REF', dw: 'DW', washer: 'W', dryer: 'D', wh: 'WH', furnace: 'FAU', fireplace: 'FP', linen: 'LIN', pantry: 'PANTRY', wardrobe: 'CLOSET', tv: 'TV'}[it.t];
+  const lab = {fridge: 'REF', dw: 'DW', washer: 'W', dryer: 'D', wh: 'WH', furnace: 'FAU', fireplace: 'FP', hood: 'HOOD', linen: 'LIN', pantry: 'PANTRY', wardrobe: 'CLOSET', tv: 'TV'}[it.t];
   if (lab) s += `<text x="0" y="0" class="pl-it-t" font-size="${Math.min(0.55, w / lab.length * 0.9, d * 0.5)}" dy=".35em" transform="rotate(${-(it.rot || 0)})">${lab}</text>`;
   return s;
 }
@@ -522,6 +552,17 @@ function delSel() { if (!sel) return; snap(); const k = {wall: 'walls', item: 'i
 const sw = (list, cur, attr, extra = '') => `<div class="pl-sw">${extra}${list.map(([l, c]) => `<button class="${(cur || '').toLowerCase() === c.toLowerCase() ? 'on' : ''}" style="--c:${c}" ${attr}="${c}" title="${esc(l)}" aria-label="${esc(l)}"></button>`).join('')}</div>`;
 const lenIn = (idv, v, lab) => `<div><label for="${idv}">${lab}</label><input id="${idv}" value="${esc(ft(v))}" inputmode="decimal" data-len></div>`;
 function onLen(idv, fn) { const el = $('#' + idv); if (!el) return; el.onchange = () => { const v = parseLen(el.value); if (!(v > 0)) { A.toast('Type a size like 10\' 6" or 10.5'); return; } snap(); fn(v); changed(true); }; }
+// Style choices for one item (cabinet look, appliance finish/type, furniture color). Blank = follow the plan.
+function itemStyleHTML(o, T) {
+  const st = P.style, sel = (k, list, lab, def) => `<div><label for="is_${k}">${lab}</label><select id="is_${k}" data-is="${k}"><option value="">Plan: ${esc(nameOf(list, def))}</option>${list.map(([a, b]) => { const v = list === HWFIN || list === TOPS || list === CABS ? b : a, l = list === HWFIN || list === TOPS || list === CABS ? a : b; return `<option value="${esc(v)}" ${o[k] === v ? 'selected' : ''}>${esc(l)}</option>`; }).join('')}</select></div>`;
+  const isl = /island/.test(o.t);
+  if (T.cab) return `<h3 class="sec">This cabinet’s style</h3><p class="note">Leave on “Plan” to match the rest; pick something to make this one different (e.g. a glass-front wall cabinet or a contrasting vanity).</p>
+    <div class="grid2 sec">${sel('door', DOORS.filter(d => T.upper || !['glass', 'open'].includes(d[0])), 'Door style', st.door)}${sel('hw', HWS, 'Hardware', st.hw)}${sel('hwFin', HWFIN, 'Hardware finish', st.hwFin)}${T.ctop ? sel('counter', TOPS, 'Countertop', st.counter) : ''}${T.ctop && T.g === 'Kitchen' && !isl ? sel('splash', SPLASH.map(x => [x[0], x[1]]), 'Backsplash', st.splash) : ''}</div>
+    <label class="sec">Color</label>${sw(CABS, o.color, 'data-ic', `<button class="def ${o.color ? '' : 'on'}" data-ic="" title="Same as the plan">Plan${isl && st.island ? ' (island)' : ''}</button>`)}`;
+  if (T.appl || T.hood) return `<div class="grid2 sec">${VARIANTS[o.t] ? `<div><label for="is_variant">Type</label><select id="is_variant" data-is="variant">${VARIANTS[o.t].map(([k, l], i) => `<option value="${i ? k : ''}" ${(o.variant || VARIANTS[o.t][0][0]) === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>` : ''}
+    ${o.t === 'hood' && (o.variant === 'wood' || o.variant === 'plaster') ? '' : sel('appl', APPL, 'Finish', st.appl)}</div>`;
+  return `<label class="sec">Color</label>${sw(FURN, o.color, 'data-ic', `<button class="def ${o.color ? '' : 'on'}" data-ic="" title="Default">Default</button>`)}`;
+}
 function drawInsp() {
   const el = $('#plInsp'); if (!el) return; const o = sel && find(sel);
   if (!o) { const cs = A.recs('cust').sort((a, b) => (a.name || '').localeCompare(b.name || '')), es = A.recs('est').filter(e => !P.cust || e.cust === P.cust).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
@@ -565,16 +606,17 @@ function drawInsp() {
       <div class="grid3 sec">${lenIn('pi_iw', o.w, 'Width')}${lenIn('pi_id', o.d, 'Depth')}${lenIn('pi_ih', o.h, 'Height')}</div>
       <div class="row sec"><label style="margin:0">Turn</label><button class="btn sm" data-rt="-90">⟲ 90°</button><button class="btn sm" data-rt="-15">−15°</button><button class="btn sm" data-rt="15">+15°</button><button class="btn sm" data-rt="90">⟳ 90°</button><span class="note">${Math.round(o.rot || 0)}°</span></div>
       ${T.upper ? `<div class="grid2 sec">${lenIn('pi_iz', o.z ?? 4.5, 'Height off floor')}</div>` : ''}
-      ${cab ? `<p class="note sec">Cabinet and countertop colors are set for the whole plan under 🎨 Finishes.</p>` : `<label class="sec">Color</label>${sw(FURN, o.color, 'data-ic', `<button class="def ${o.color ? '' : 'on'}" data-ic="" title="Default">Default</button>`)}`}
+      ${itemStyleHTML(o, T)}
       <p class="note sec">Drag to move — it snaps flat against a wall when close. Drag the round handle to turn it. Keyboard: R turns 90°, Delete removes.</p>`;
     onLen('pi_iw', v => o.w = v); onLen('pi_id', v => o.d = v); onLen('pi_ih', v => o.h = v); if (T.upper) onLen('pi_iz', v => o.z = v);
     document.querySelectorAll('[data-rt]').forEach(b => b.onclick = () => { snap(); o.rot = (((o.rot || 0) + +b.dataset.rt) % 360 + 360) % 360; changed(true); });
     document.querySelectorAll('[data-ic]').forEach(b => b.onclick = () => { snap(); if (b.dataset.ic) o.color = b.dataset.ic; else delete o.color; changed(true); });
+    document.querySelectorAll('[data-is]').forEach(x => x.onchange = () => { snap(); if (x.value) o[x.dataset.is] = x.value; else delete o[x.dataset.is]; changed(true); });
     $('#pi_dup').onclick = () => { snap(); const c = {...JSON.parse(JSON.stringify(o)), id: 'i' + uid(), x: o.x + 1, y: o.y + 1}; snapToWall(P, c, 0.5); P.items.push(c); sel = {k: 'item', id: c.id}; changed(true); };
   } else if (sel.k === 'room') {
     el.innerHTML = `<div class="row"><h2>Room</h2><span class="sp"></span>${del}</div>
       <div class="grid2 sec"><div><label for="pi_rn">Name</label><input id="pi_rn" value="${esc(o.name || '')}"></div>
-        <div><label for="pi_rf">Floor</label><select id="pi_rf">${Object.entries(FLOORS).map(([k, f]) => `<option value="${k}" ${o.floor === k ? 'selected' : ''}>${esc(f[0])}</option>`).join('')}</select></div></div>
+        <div><label for="pi_rf">Floor</label><select id="pi_rf">${floorOpts(o.floor)}</select></div></div>
       <div class="tl sec"><span>Floor area (inside the walls)</span><b>${sqft(roomArea(o))}</b></div>
       <p class="note">Deleting a room removes its floor and label — the walls stay.</p>`;
     $('#pi_rn').oninput = () => { o.name = $('#pi_rn').value; draw(); save(); clearTimeout(sideT); sideT = setTimeout(drawSide, 400); };
@@ -597,24 +639,40 @@ function catalogModal() {
    ========================================================================= */
 function drawSide() {
   const el = $('#plSide'); if (!el || !P) return;
-  if (sideTab === 'look') {
-    el.innerHTML = `<label>Wall paint</label>${sw(PAINTS, P.style.wall, 'data-sw')}
-      <div class="row" style="margin-top:6px"><label for="ps_wc" style="margin:0">Custom color</label><input type="color" id="ps_wc" value="${esc(P.style.wall)}" class="pl-color"><span class="note">Tap a wall on the plan to give just that wall an accent color.</span></div>
-      <label class="sec">Cabinets</label>${sw(CABS, P.style.cab, 'data-sc')}
-      <label class="sec">Countertops</label>${sw(TOPS, P.style.counter, 'data-st')}
-      <label class="sec">Floors</label>${P.rooms.length ? P.rooms.map(r => `<div class="pl-fl"><span>${esc(r.name || 'Room')}</span><select data-rf="${esc(r.id)}" aria-label="Floor for ${esc(r.name)}">${Object.entries(FLOORS).map(([k, f]) => `<option value="${k}" ${r.floor === k ? 'selected' : ''}>${esc(f[0])}</option>`).join('')}</select></div>`).join('') : '<p class="note">Draw a room (▭) to choose its floor.</p>'}
-      <button class="btn sm sec" id="ps_allf">Use one floor everywhere…</button>`;
+  if (sideTab === 'look') { const st = P.style, has = f => P.items.some(i => f(TYPES[i.t] || {}, i));
+    const chips = (list, cur, attr) => `<div class="chips">${list.map(([k, l]) => `<button class="chip ${cur === k ? 'on' : ''}" ${attr}="${k}">${esc(l)}</button>`).join('')}</div>`;
+    const anyCab = has(T => T.cab), anyKit = has(T => T.ctop && T.g === 'Kitchen'), anyIsl = has((T, i) => /island/.test(i.t)), anyAppl = has(T => T.appl || T.hood);
+    el.innerHTML = `<details class="pl-acc" open><summary>🖌️ Wall paint <span class="pl-chip-sw" style="--c:${esc(st.wall)}"></span><span class="note">${esc(nameOf(PAINTS, st.wall))}</span></summary>
+        ${PAINT_GROUPS.map(([gn, l]) => `<div class="pl-pg"><small>${gn}</small>${sw(l, st.wall, 'data-sw')}</div>`).join('')}
+        <div class="row" style="margin-top:8px"><label for="ps_wc" style="margin:0">Any color</label><input type="color" id="ps_wc" value="${esc(st.wall)}" class="pl-color"><span class="note">Tip: tap a wall on the plan to paint just that wall (accent wall).</span></div></details>
+      <details class="pl-acc" open><summary>🪵 Floors</summary>${P.rooms.length ? P.rooms.map(r => `<div class="pl-fl"><i class="pl-chip-sw" style="--c:${(FLOORS[r.floor] || FLOORS.none)[1]}"></i><span>${esc(r.name || 'Room')}</span><select data-rf="${esc(r.id)}" aria-label="Floor for ${esc(r.name)}">${floorOpts(r.floor)}</select></div>`).join('') : '<p class="note">Draw a room (▭) to choose its floor.</p>'}
+        ${P.rooms.length > 1 ? '<button class="btn sm sec" id="ps_allf">Use one floor everywhere…</button>' : ''}</details>
+      <details class="pl-acc" ${anyCab ? 'open' : ''}><summary>🗄️ Cabinets <span class="pl-chip-sw" style="--c:${esc(st.cab)}"></span><span class="note">${esc(nameOf(DOORS, st.door))} · ${esc(nameOf(CABS, st.cab))}</span></summary>
+        <label>Door style</label>${chips(DOORS, st.door, 'data-sd')}
+        <label class="sec">Color</label>${sw(CABS, st.cab, 'data-sc')}<div class="row" style="margin-top:6px"><label for="ps_cc" style="margin:0">Any color</label><input type="color" id="ps_cc" value="${esc(st.cab)}" class="pl-color"></div>
+        ${anyIsl ? `<label class="sec">Island color (two-tone)</label>${sw(CABS, st.island, 'data-si', `<button class="def ${st.island ? '' : 'on'}" data-si="" title="Same as the other cabinets">Same</button>`)}` : ''}
+        <label class="sec">Hardware</label>${chips(HWS, st.hw, 'data-sh')}
+        <label class="sec">Hardware &amp; faucet finish</label>${sw(HWFIN, st.hwFin, 'data-sf')}
+        <p class="note sec">Tap a single cabinet on the plan to give it its own style.</p></details>
+      <details class="pl-acc" ${anyKit || has(T => T.ctop) ? 'open' : ''}><summary>🪨 Countertops &amp; backsplash <span class="pl-chip-sw" style="--c:${esc(st.counter)}"></span><span class="note">${esc(nameOf(TOPS, st.counter))}</span></summary>
+        <label>Countertop</label>${sw(TOPS, st.counter, 'data-st')}
+        <label class="sec">Backsplash</label><div class="chips">${SPLASH.map(([k, l, c]) => `<button class="chip ${st.splash === k ? 'on' : ''}" data-ss="${k}">${c ? `<i class="pl-dot" style="--c:${c}"></i>` : ''}${esc(l)}</button>`).join('')}</div></details>
+      <details class="pl-acc" ${anyAppl ? 'open' : ''}><summary>🍳 Appliances <span class="note">${esc(nameOf(APPL, st.appl))}</span></summary>
+        <label>Finish</label>${chips(APPL, st.appl, 'data-sa')}
+        <p class="note sec">Tap the fridge, range or hood on the plan to pick its type (French door, side-by-side, gas, induction, chimney hood…). Add a range hood from 🛋️ Items.</p></details>`;
     const set = (k, v) => { snap(); P.style[k] = v; changed(); drawSide(); };
     document.querySelectorAll('[data-sw]').forEach(b => b.onclick = () => set('wall', b.dataset.sw)); $('#ps_wc').onchange = () => set('wall', $('#ps_wc').value);
-    document.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => set('cab', b.dataset.sc)); document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => set('counter', b.dataset.st));
-    document.querySelectorAll('[data-rf]').forEach(s => s.onchange = () => { snap(); const r = P.rooms.find(x => x.id === s.dataset.rf); if (r) r.floor = s.value; changed(true); });
-    $('#ps_allf').onclick = () => { A.modal(`<h2>One floor everywhere</h2><div class="sec">${Object.entries(FLOORS).map(([k, f]) => `<button class="btn sm pl-fbtn" data-af="${k}"><i style="background:${f[1]}"></i>${esc(f[0])}</button>`).join('')}</div><div class="row sec"><span class="sp"></span><button class="btn" data-close>Cancel</button></div>`);
+    [['data-sc', 'cab'], ['data-st', 'counter'], ['data-si', 'island'], ['data-sf', 'hwFin'], ['data-sd', 'door'], ['data-sh', 'hw'], ['data-ss', 'splash'], ['data-sa', 'appl']].forEach(([at, k]) => document.querySelectorAll(`[${at}]`).forEach(b => b.onclick = () => set(k, b.getAttribute(at))));
+    $('#ps_cc').onchange = () => set('cab', $('#ps_cc').value);
+    document.querySelectorAll('[data-rf]').forEach(s => s.onchange = () => { snap(); const r = P.rooms.find(x => x.id === s.dataset.rf); if (r) r.floor = s.value; changed(true); drawSide(); });
+    if ($('#ps_allf')) $('#ps_allf').onclick = () => { A.modal(`<h2>One floor everywhere</h2><div class="sec">${Object.entries(FLOORS).map(([k, f]) => `<button class="btn sm pl-fbtn" data-af="${k}"><i style="background:${f[1]}"></i>${esc(f[0])}</button>`).join('')}</div><div class="row sec"><span class="sp"></span><button class="btn" data-close>Cancel</button></div>`);
       document.querySelectorAll('[data-af]').forEach(b => b.onclick = () => { snap(); P.rooms.forEach(r => r.floor = b.dataset.af); $('#layer').innerHTML = ''; changed(true); drawSide(); }); };
   } else if (sideTab === 'take') { const t = takeoff();
     el.innerHTML = `${t.rooms.length ? `<table class="pl-tk"><thead><tr><th>Room</th><th class="num">Floor</th><th class="num">Walls (paint)</th><th class="num">Base trim</th></tr></thead><tbody>${t.rooms.map(r => `<tr><td><b>${esc(r.name)}</b><div class="note">${esc(r.size)} · ${esc((FLOORS[r.floor] || FLOORS.none)[0])}</div></td><td class="num">${sqft(r.fl)}</td><td class="num">${sqft(r.wall)}</td><td class="num">${Math.round(r.base)} LF</td></tr>`).join('')}
         <tr class="b"><td>Total</td><td class="num">${sqft(t.fl)}</td><td class="num">${sqft(t.wall)}</td><td class="num">${Math.round(t.base)} LF</td></tr></tbody></table>` : '<p class="note">Draw rooms to get floor, paint and trim quantities.</p>'}
       <div class="grid2 sec pl-tk2"><div class="tl"><span>Wall framing</span><b>${Math.round(t.wallLF)} LF</b></div><div class="tl"><span>Ceiling</span><b>${sqft(t.fl)}</b></div>
         <div class="tl"><span>Drywall (approx.)</span><b>${t.sheets} sheets 4×8</b></div><div class="tl"><span>Paint, 2 coats (approx.)</span><b>${t.gal} gal</b></div></div>
+      <h3 class="sec">Selections (finish schedule)</h3><table class="pl-tk pl-sel"><tbody>${selections().map(([a, b]) => `<tr><td>${esc(a)}</td><td><b>${esc(b)}</b></td></tr>`).join('')}</tbody></table>
       ${t.doors.length ? `<h3 class="sec">Doors &amp; openings</h3><ul class="ai-list">${t.doors.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}
       ${t.wins.length ? `<h3 class="sec">Windows</h3><ul class="ai-list">${t.wins.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}
       ${t.items.length ? `<h3 class="sec">Fixtures, cabinets &amp; furniture</h3><ul class="ai-list">${t.items.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}
@@ -656,11 +714,30 @@ function takeoff() {
     doors: group(P.opens.filter(o => o.type !== 'window'), o => `${ft(o.w)} ${tn[o.type] || o.type}`), wins: group(P.opens.filter(o => o.type === 'window'), o => `${ft(o.w)} × ${ft(o.h)} window`),
     items: group(P.items, it => (TYPES[it.t] || {label: it.t}).label)};
 }
+// Finish schedule: what's been picked, in plain words (used on screen, in the AI estimate and the takeoff copy)
+function selections() {
+  const st = P.style, out = [], has = f => P.items.filter(i => f(TYPES[i.t] || {}, i)), L = (a, b) => out.push([a, b]);
+  L('Wall paint', nameOf(PAINTS, st.wall) + (PAINTS.some(p => p[1] === st.wall) ? '' : ' (custom)'));
+  const acc = P.walls.filter(w => w.color); if (acc.length) L('Accent walls', [...new Set(acc.map(w => nameOf(PAINTS, w.color)))].join(', ') + ` (${acc.length} wall${acc.length > 1 ? 's' : ''})`);
+  P.rooms.forEach(r => L(`Floor — ${r.name || 'Room'}`, floorName(r.floor)));
+  const cabs = has(T => T.cab);
+  if (cabs.length) { L('Cabinets', `${nameOf(DOORS, st.door)}, ${nameOf(CABS, st.cab)}`); if (st.island && has((T, i) => /island/.test(i.t)).length) L('Island', nameOf(CABS, st.island));
+    L('Hardware', `${nameOf(HWS, st.hw)} — ${nameOf(HWFIN, st.hwFin)}`);
+    if (has(T => T.ctop).length) L('Countertops', nameOf(TOPS, st.counter));
+    if (has(T => T.ctop && T.g === 'Kitchen').length) L('Backsplash', nameOf(SPLASH.map(x => [x[0], x[1]]), st.splash)); }
+  const ap = has(T => T.appl || T.hood); if (ap.length) L('Appliance finish', nameOf(APPL, st.appl));
+  P.items.forEach(i => { const T = TYPES[i.t] || {}, bits = [];
+    if (VARIANTS[i.t]) bits.push(nameOf(VARIANTS[i.t], i.variant || VARIANTS[i.t][0][0]));
+    ['door', 'hw', 'hwFin', 'counter', 'splash', 'appl'].forEach(k => { if (i[k]) bits.push(nameOf(k === 'door' ? DOORS : k === 'hw' ? HWS : k === 'hwFin' ? HWFIN : k === 'counter' ? TOPS : k === 'appl' ? APPL : SPLASH.map(x => [x[0], x[1]]), i[k])); });
+    if (i.color && T.cab) bits.push(nameOf(CABS, i.color));
+    if (bits.length) L(T.label || i.t, bits.join(', ')); });
+  return out;
+}
 function takeoffText() { const t = takeoff();
   return [`Ceiling height ${ft(P.wallH || 8)}.`, ...t.rooms.map(r => `- ${r.name}: ${r.size}, floor ${Math.round(r.fl)} sq ft (${(FLOORS[r.floor] || FLOORS.none)[0]}), paintable walls ${Math.round(r.wall)} sq ft, baseboard ${Math.round(r.base)} LF`),
     `Totals: floor ${Math.round(t.fl)} sq ft, walls ${Math.round(t.wall)} sq ft, baseboard ${Math.round(t.base)} LF, wall framing ${Math.round(t.wallLF)} LF, drywall about ${t.sheets} sheets.`,
     t.doors.length ? 'Doors: ' + t.doors.join(', ') : '', t.wins.length ? 'Windows: ' + t.wins.join(', ') : '', t.items.length ? 'Fixtures & items: ' + t.items.join(', ') : '',
-    `Finishes: wall paint ${P.style.wall}, cabinets ${(CABS.find(c => c[1] === P.style.cab) || [P.style.cab])[0]}, countertops ${(TOPS.find(c => c[1] === P.style.counter) || [P.style.counter])[0]}.`, P.notes ? 'Notes: ' + P.notes : ''].filter(Boolean).join('\n'); }
+    'Selections: ' + selections().map(([a, b]) => `${a}: ${b}`).join('; ') + '.', P.notes ? 'Notes: ' + P.notes : ''].filter(Boolean).join('\n'); }
 
 /* ---------- rule-based layout checks ---------- */
 function blocker(p, self, opts = {}) {
@@ -719,7 +796,8 @@ function planText() { const R = v => r1(v), pt = p => `(${R(p[0])},${R(p[1])})`;
     'WALLS (centerlines):', ...P.walls.map(w => `- id=${w.id} ${pt(w.a)}→${pt(w.b)} length ${R(winfo(w).L)} thickness ${Math.round((w.th || TH) * 12 * 10) / 10}in${w.color ? ' paint ' + w.color : ''}`),
     'DOORS & WINDOWS:', ...P.opens.map(o => { const q = openPos(P, o); return q ? `- id=${o.id} ${o.type} ${R(o.w)} wide${o.type === 'window' ? `, ${R(o.h)} tall, sill ${R(o.sill || 0)}` : ''} on wall ${o.wall} centered at ${pt(q.c)}` : ''; }).filter(Boolean),
     'ITEMS (center, width x depth, rotation in degrees; at rotation 0 the item\'s back is toward -y and its front faces +y):', ...P.items.map(it => `- id=${it.id} type=${it.t} (${(TYPES[it.t] || {}).label || it.t}) at ${pt([it.x, it.y])} size ${R(it.w)} x ${R(it.d)} rot ${Math.round(it.rot || 0)}`),
-    `STYLE: wall paint ${P.style.wall}, cabinets ${P.style.cab}, countertops ${P.style.counter}.`, P.notes ? 'NOTES: ' + P.notes : ''].join('\n'); }
+    `STYLE (plan-wide; keys for set_style): ${Object.entries({...STYLE0, ...P.style}).map(([k, v]) => `${k}=${v || '(same)'}`).join(', ')}`,
+    'ITEM STYLE OVERRIDES: ' + (P.items.filter(i => ['door', 'hw', 'hwFin', 'counter', 'splash', 'appl', 'variant', 'color'].some(k => i[k])).map(i => `${i.id}: ` + ['door', 'hw', 'hwFin', 'counter', 'splash', 'appl', 'variant', 'color'].filter(k => i[k]).map(k => `${k}=${i[k]}`).join(' ')).join('; ') || 'none'), P.notes ? 'NOTES: ' + P.notes : ''].join('\n'); }
 async function planPng() {
   const pts = planPts(P); if (!pts.length) return null; const b = bbox(pts), pad = 2, W = b.x1 - b.x0 + pad * 2, H = b.y1 - b.y0 + pad * 2, k = Math.min(1100 / W, 1100 / H);
   let g = `<rect x="${b.x0 - pad}" y="${b.y0 - pad}" width="${W}" height="${H}" fill="#fff"/>`;
@@ -742,6 +820,7 @@ async function getIdeas() {
   if (!r.data || !Array.isArray(r.data.ideas)) { drawSide(); const m = $('#pa_msg'); if (m) m.innerHTML = `<p class="banner sec">${esc(r.err ? A.aiErrText(r.err) : 'The AI didn’t send ideas back — try again.')}</p>`; return; }
   ideas = {summary: r.data.summary || '', ideas: r.data.ideas, at: new Date().toISOString()}; P.ideas = ideas; save(); if (location.hash === '#' + id) drawSide();
 }
+const STYLE_OK = (k, v) => ({wall: 1, cab: 1, counter: 1, hwFin: 1, island: 1}[k] ? /^#[0-9a-f]{6}$/i.test(v) || (k === 'island' && v === '') : k === 'door' ? DOORS.some(x => x[0] === v) : k === 'hw' ? HWS.some(x => x[0] === v) : k === 'splash' ? SPLASH.some(x => x[0] === v) : k === 'appl' ? APPL.some(x => x[0] === v) : false);
 function applyChanges(ch) {
   snap(); let n = 0; const item = i => P.items.find(x => x.id === i), num = v => (typeof v === 'number' && isFinite(v) ? v : parseFloat(v));
   ch.forEach(c => { try {
@@ -757,6 +836,8 @@ function applyChanges(ch) {
     else if (c.op === 'add_opening' && ['door', 'double', 'slider', 'pocket', 'opening', 'window'].includes(c.type)) { if (addOpen(P, [num(c.x), num(c.y)], c.type, num(c.w) || undefined)) n++; }
     else if (c.op === 'change_opening') { const o = P.opens.find(x => x.id === c.opening); if (o) { if (c.type) o.type = c.type; if (num(c.w) > 0) o.w = num(c.w); n++; } }
     else if (c.op === 'remove_opening' && P.opens.some(x => x.id === c.opening)) { P.opens = P.opens.filter(x => x.id !== c.opening); n++; }
+    else if (c.op === 'set_style' && STYLE_OK(c.key, c.value)) { P.style[c.key] = c.value; n++; }
+    else if (c.op === 'set_item_style' && item(c.item) && (STYLE_OK(c.key, c.value) || (c.key === 'variant' && VARIANTS[item(c.item).t]?.some(v => v[0] === c.value)) || (c.key === 'color' && /^#[0-9a-f]{6}$/i.test(c.value)))) { item(c.item)[c.key] = c.value; n++; }
     else if (c.op === 'rename_room') { const r = P.rooms.find(x => x.id === c.room); if (r && c.value) { r.name = String(c.value).slice(0, 40); n++; } }
   } catch (e) { /* skip a bad change */ } });
   if (!n) hist.pop(); return n;
@@ -794,26 +875,37 @@ function req() { if (!R || R.raf) return; R.raf = requestAnimationFrame(() => { 
 function need3d() { if (!R || !R.el || !R.el.isConnected) return; clearTimeout(R.bt); R.bt = setTimeout(() => { build3d(); req(); }, drag ? 60 : 30); }
 // Seeded random so textures look the same every time
 const rng = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
-function floorTex(key) {
-  if (R.tex[key]) return R.tex[key]; const f = FLOORS[key] || FLOORS.none, c = document.createElement('canvas'), N = 512; c.width = c.height = N; const x = c.getContext('2d'), rnd = rng(key.length * 7919 + 13);
+function splashTex(key) { const sp = SPLASH.find(x => x[0] === key) || SPLASH[1]; return patTex('s:' + key, sp[2] || '#eeeeea', sp[3] === 'small' ? 'small' : sp[3]); }
+function floorTex(key) { const f = FLOORS[key] || FLOORS.none; return patTex('f:' + key, f[1], f[2], key === 'tile_slate' ? '#3c3f42' : null); }
+// Canvas textures for floors and backsplash tile. Returns a texture where 1 UV unit = 1 foot.
+function patTex(ck, color, pat, grout) {
+  if (R.tex[ck]) return R.tex[ck]; const c = document.createElement('canvas'), N = 512; c.width = c.height = N; const x = c.getContext('2d'), rnd = rng([...ck].reduce((a, ch) => a * 31 + ch.charCodeAt(0) | 0, 7) & 0x7fffffff || 13);
   const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255, m = v => Math.max(0, Math.min(255, Math.round(v * k))); return `rgb(${m(r)},${m(g)},${m(b)})`; };
-  x.fillStyle = f[1]; x.fillRect(0, 0, N, N); let tile = 4;
-  if (f[2] === 'plank') { const rows = 7, h = N / rows; for (let i = 0; i < rows; i++) { let pos = -rnd() * N; while (pos < N) { const L = N * (0.45 + rnd() * 0.6); x.fillStyle = shade(f[1], 0.86 + rnd() * 0.24); x.fillRect(pos, i * h, L, h);
-      x.globalAlpha = 0.12; for (let k = 0; k < 6; k++) { x.fillStyle = shade(f[1], 0.7); x.fillRect(pos, i * h + rnd() * h, L, 1); } x.globalAlpha = 1; x.fillStyle = shade(f[1], 0.6); x.fillRect(pos, i * h, 2, h); pos += L; } x.fillStyle = shade(f[1], 0.62); x.fillRect(0, i * h, N, 2); } }
-  else if (f[2] === 'tile' || f[2] === 'marble') { const cols = f[2] === 'tile' ? 2 : 2, rows = f[2] === 'tile' ? 4 : 2, tw = N / cols, th = N / rows;
-    for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) { x.fillStyle = shade(f[1], 0.95 + rnd() * 0.08); x.fillRect(i * tw, j * th, tw, th);
-      if (f[2] === 'marble') { x.strokeStyle = 'rgba(120,120,125,.35)'; x.lineWidth = 1.5; for (let v = 0; v < 3; v++) { x.beginPath(); let px = i * tw + rnd() * tw, py = j * th; x.moveTo(px, py); for (let s = 0; s < 8; s++) { px += (rnd() - 0.5) * 50; py += th / 8; x.lineTo(px, py); } x.stroke(); } } }
-    x.strokeStyle = f[2] === 'tile' && key === 'tile_slate' ? '#3c3f42' : '#bdbab4'; x.lineWidth = 3; for (let i = 0; i <= cols; i++) { x.beginPath(); x.moveTo(i * tw, 0); x.lineTo(i * tw, N); x.stroke(); } for (let j = 0; j <= rows; j++) { x.beginPath(); x.moveTo(0, j * th); x.lineTo(N, j * th); x.stroke(); } }
-  else if (f[2] === 'small') { tile = 2; const n = 12, s = N / n; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { x.fillStyle = shade(f[1], 0.94 + rnd() * 0.08); x.fillRect(i * s + 1.5, j * s + 1.5, s - 3, s - 3); } x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#b9bab8'; x.fillRect(0, 0, N, N); x.globalCompositeOperation = 'source-over'; }
-  else { tile = f[2] === 'carpet' ? 2 : 6; for (let i = 0; i < 9000; i++) { x.fillStyle = shade(f[1], 0.88 + rnd() * 0.22); x.globalAlpha = 0.35; x.fillRect(rnd() * N, rnd() * N, 2, 2); } x.globalAlpha = 1; }
-  const t = new T3.CanvasTexture(c); t.wrapS = t.wrapT = T3.RepeatWrapping; t.repeat.set(1 / tile, 1 / tile); t.colorSpace = T3.SRGBColorSpace; t.anisotropy = 8; return (R.tex[key] = t);
+  const gr = grout || shade(color, 0.78), lines = (cols, rows, lw = 3) => { x.strokeStyle = gr; x.lineWidth = lw; for (let i = 0; i <= cols; i++) { x.beginPath(); x.moveTo(i * N / cols, 0); x.lineTo(i * N / cols, N); x.stroke(); } for (let j = 0; j <= rows; j++) { x.beginPath(); x.moveTo(0, j * N / rows); x.lineTo(N, j * N / rows); x.stroke(); } };
+  x.fillStyle = color; x.fillRect(0, 0, N, N); let tile = 4;
+  if (pat === 'plank') { const rows = 7, h = N / rows; for (let i = 0; i < rows; i++) { let pos = -rnd() * N; while (pos < N) { const L = N * (0.45 + rnd() * 0.6); x.fillStyle = shade(color, 0.86 + rnd() * 0.24); x.fillRect(pos, i * h, L, h);
+      x.globalAlpha = 0.12; for (let k = 0; k < 6; k++) { x.fillStyle = shade(color, 0.7); x.fillRect(pos, i * h + rnd() * h, L, 1); } x.globalAlpha = 1; x.fillStyle = shade(color, 0.6); x.fillRect(pos, i * h, 2, h); pos += L; } x.fillStyle = shade(color, 0.62); x.fillRect(0, i * h, N, 2); } }
+  else if (pat === 'herring') { tile = 3; const u = N / 8; for (let n = -6; n <= 6; n++) for (let k = -12; k <= 12; k++) { const ox = n * 2 * u + k * u, oy = -n * 2 * u + k * u;
+      x.fillStyle = shade(color, 0.84 + rnd() * 0.26); x.fillRect(ox + 1, oy + 1, u * 2 - 2, u - 2); x.fillStyle = shade(color, 0.84 + rnd() * 0.26); x.fillRect(ox + 1, oy + u + 1, u - 2, u * 2 - 2); }
+    x.globalCompositeOperation = 'destination-over'; x.fillStyle = shade(color, 0.55); x.fillRect(0, 0, N, N); x.globalCompositeOperation = 'source-over'; }
+  else if (pat === 'tile' || pat === 'tile24' || pat === 'marble') { const cols = 2, rows = pat === 'tile' ? 4 : 2, tw = N / cols, th = N / rows;
+    for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) { x.fillStyle = shade(color, 0.95 + rnd() * 0.08); x.fillRect(i * tw, j * th, tw, th);
+      if (pat === 'marble') { x.strokeStyle = 'rgba(120,120,125,.35)'; x.lineWidth = 1.5; for (let v = 0; v < 3; v++) { x.beginPath(); let px = i * tw + rnd() * tw, py = j * th; x.moveTo(px, py); for (let k = 0; k < 8; k++) { px += (rnd() - 0.5) * 50; py += th / 8; x.lineTo(px, py); } x.stroke(); } } }
+    lines(cols, rows); }
+  else if (pat === 'checker') { tile = 2; const n = 2, s = N / n; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { x.fillStyle = (i + j) % 2 ? '#26272a' : shade(color, 0.97 + rnd() * 0.05); x.fillRect(i * s, j * s, s, s); } lines(2, 2, 2); }
+  else if (pat === 'subway' || pat === 'zellige') { tile = 1; const rows = 4, cols = 2, h = N / rows, w = N / cols; for (let j = 0; j < rows; j++) for (let i = -1; i <= cols; i++) { const ox = j % 2 ? w / 2 : 0;
+      x.fillStyle = shade(color, pat === 'zellige' ? 0.82 + rnd() * 0.3 : 0.96 + rnd() * 0.06); x.fillRect(i * w + ox + 2, j * h + 2, w - 4, h - 4); if (pat === 'zellige') { x.globalAlpha = 0.25; x.fillStyle = '#fff'; x.fillRect(i * w + ox + 8, j * h + 6, w * 0.4, 6); x.globalAlpha = 1; } }
+    x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#d8d6d0'; x.fillRect(0, 0, N, N); x.globalCompositeOperation = 'source-over'; }
+  else if (pat === 'small') { tile = pat === 'small' && ck.startsWith('s:') ? 1 : 2; const n = 12, s = N / n; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { x.fillStyle = shade(color, 0.94 + rnd() * 0.08); x.fillRect(i * s + 1.5, j * s + 1.5, s - 3, s - 3); } x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#b9bab8'; x.fillRect(0, 0, N, N); x.globalCompositeOperation = 'source-over'; }
+  else { tile = pat === 'carpet' ? 2 : 6; for (let i = 0; i < 9000; i++) { x.fillStyle = shade(color, 0.88 + rnd() * 0.22); x.globalAlpha = 0.35; x.fillRect(rnd() * N, rnd() * N, 2, 2); } x.globalAlpha = 1; }
+  const t = new T3.CanvasTexture(c); t.wrapS = t.wrapT = T3.RepeatWrapping; t.repeat.set(1 / tile, 1 / tile); t.colorSpace = T3.SRGBColorSpace; t.anisotropy = 8; return (R.tex[ck] = t);
 }
 function build3d() {
   if (!R || !T3 || !P) return; const T = T3, root = R.root;
   root.traverse(o => { if (o.geometry) o.geometry.dispose(); }); root.clear(); R.mats.forEach(m => m.dispose()); R.mats.clear(); R.floors = [];
   const dark = matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light';
   R.scene.background = new T.Color(dark ? '#16202e' : '#e6ebf1');
-  const M = (c, o = {}) => { const k = c + '|' + (o.rough ?? '') + '|' + (o.metal ?? '') + '|' + (o.op ?? '') + '|' + (o.map || '') + '|' + (o.side || ''); if (!R.mats.has(k)) R.mats.set(k, new T.MeshStandardMaterial({color: new T.Color(c), roughness: o.rough ?? 0.85, metalness: o.metal ?? 0, transparent: o.op != null, opacity: o.op ?? 1, depthWrite: o.op == null, map: o.map ? floorTex(o.map) : null, side: o.side ? T.DoubleSide : T.FrontSide})); return R.mats.get(k); };
+  const M = (c, o = {}) => { const k = c + '|' + (o.rough ?? '') + '|' + (o.metal ?? '') + '|' + (o.op ?? '') + '|' + (o.map || '') + '|' + (o.side || ''); if (!R.mats.has(k)) R.mats.set(k, new T.MeshStandardMaterial({color: new T.Color(c), roughness: o.rough ?? 0.85, metalness: o.metal ?? 0, transparent: o.op != null, opacity: o.op ?? 1, depthWrite: o.op == null, map: o.map ? (o.map.startsWith('s:') ? splashTex(o.map.slice(2)) : floorTex(o.map)) : null, side: o.side ? T.DoubleSide : T.FrontSide})); return R.mats.get(k); };
   const add = (geo, mat, x, y, z, parent = root, shadow = true) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = shadow; parent.add(m); return m; };
   const box = (w, h, d, mat, x, y, z, parent) => add(new T.BoxGeometry(Math.max(0.01, w), Math.max(0.01, h), Math.max(0.01, d)), mat, x, y + h / 2, z, parent);
   const Hh = P.wallH || 8, cut = R.cut && R.cam.mode !== 'walk' ? 3 : null, pts = planPts(P), b = pts.length ? bbox(pts) : {x0: 0, y0: 0, x1: 20, y1: 16}, cx = (b.x0 + b.x1) / 2, cz = (b.y0 + b.y1) / 2, size = Math.max(10, b.x1 - b.x0, b.y1 - b.y0);
@@ -845,27 +937,78 @@ function build3d() {
   R.sun.position.set(cx + size * 0.7, size * 1.4, cz + size * 0.9); R.sun.target.position.set(cx, 0, cz); const sc = R.sun.shadow.camera, e = size * 0.9; sc.left = -e; sc.right = e; sc.top = e; sc.bottom = -e; sc.near = 1; sc.far = size * 4; sc.updateProjectionMatrix();
   R.bounds = {cx, cz, size}; req();
 }
+// The style an item uses: its own choice if set, otherwise the plan's
+const sty = (it, k, st = P.style) => { if (it[k] != null && it[k] !== '') return it[k]; if (k === 'cab') return (/island/.test(it.t) && st.island) || st.cab || STYLE0.cab; return st[k] ?? STYLE0[k]; };
 function item3d(it, T0, g, M, box, add, st) {
   const T = T3, w = it.w, d = it.d, h = it.h, col = it.color, white = M('#f8f8f6', {rough: 0.25}), steel = M('#c4c8cc', {rough: 0.35, metal: 0.6}), black = M('#222', {rough: 0.5});
   const wood = M(col || '#8b6b4a', {rough: 0.7}), fab = M(col || (T0.bed ? '#8b6b4a' : '#8a939b'), {rough: 0.95});
   const cyl = (rt, rb, hh, mat, x, y, z, sx = 1, sz = 1, seg = 24) => { const m = add(new T.CylinderGeometry(rt, rb, hh, seg), mat, x, y + hh / 2, z, g); m.scale.set(sx, 1, sz); return m; };
-  if (T0.cab) { const cab = M(col || st.cab, {rough: 0.55}), top = T0.ctop ? 0.125 : 0, toe = T0.upper ? 0 : 0.33;
+  const hwFin = sty(it, 'hwFin', st), hwM = M(hwFin, {metal: 0.75, rough: 0.32}), cabCol = col && T0.cab ? col : sty(it, 'cab', st), cabM = M(cabCol, {rough: 0.55});
+  const carcM = M(shadeHex(cabCol, 0.72), {rough: 0.7});
+  // One door or drawer front, with its hardware. pull: 'top'|'bottom'|'left'|'right'|'center' — where the handle goes.
+  const front = (x0, x1, y0, y1, zf, pull, opts = {}) => { const gp = 0.012, pw = x1 - x0 - gp * 2, ph = y1 - y0 - gp * 2, cx = (x0 + x1) / 2, door = opts.door || sty(it, 'door', st), mat = opts.mat || cabM, hw = opts.hw || sty(it, 'hw', st);
+    if (pw <= 0.05 || ph <= 0.05) return; const fw = Math.min(0.2, pw / 5, ph / 5);
+    box(pw, ph, 0.05, mat, cx, y0 + gp, zf + 0.025, g);
+    if (door === 'shaker' || door === 'glass' || door === 'raised') { [[cx, y0 + gp, pw, fw], [cx, y1 - gp - fw, pw, fw]].forEach(([fx, fy, ww, hh]) => box(ww, hh, 0.03, mat, fx, fy, zf + 0.065, g));
+      [[x0 + gp + fw / 2], [x1 - gp - fw / 2]].forEach(([fx]) => box(fw, ph - fw * 2, 0.03, mat, fx, y0 + gp + fw, zf + 0.065, g));
+      if (door === 'glass' && T0.upper && !opts.mat) box(pw - fw * 2, ph - fw * 2, 0.02, M('#cfe3ee', {op: 0.35, rough: 0.05}), cx, y0 + gp + fw, zf + 0.06, g).castShadow = false;
+      if (door === 'raised') box(pw - fw * 2.6, ph - fw * 2.6, 0.035, mat, cx, y0 + gp + fw * 1.3, zf + 0.07, g); }
+    if (hw === 'none' || opts.noHw) return; const hz = zf + 0.1;
+    const hx = pull === 'left' ? x0 + 0.17 : pull === 'right' ? x1 - 0.17 : cx, hy = pull === 'top' ? y1 - 0.2 : pull === 'bottom' ? y0 + 0.2 : (pull === 'center' ? (y0 + y1) / 2 : (T0.upper ? y0 + 0.35 : y1 - 0.35));
+    const horiz = pull === 'top' || pull === 'bottom' || pull === 'center';
+    if (hw === 'knob') add(new T.SphereGeometry(0.055, 12, 8), hwM, hx, hy, hz, g, false);
+    else if (hw === 'cup' && horiz) { const c = add(new T.CylinderGeometry(0.15, 0.15, 0.06, 16, 1, false, 0, Math.PI), hwM, hx, hy, hz, g, false); c.rotation.z = Math.PI / 2; c.rotation.y = Math.PI / 2; }
+    else if (hw === 'edge') box(Math.min(0.5, pw * 0.5), 0.03, 0.06, hwM, cx, y1 - gp - 0.02, zf + 0.07, g);
+    else { const L = Math.min(horiz ? 0.75 : 0.6, (horiz ? pw : ph) * 0.6); if (horiz) box(L, 0.035, 0.035, hwM, hx, hy - 0.017, hz, g); else box(0.035, L, 0.035, hwM, hx, hy - L / 2, hz, g); } };
+  const doorsRow = (y0, y1, zf, opts) => { const n = Math.max(1, Math.round(w / 1.6)), dw = w / n; for (let i = 0; i < n; i++) { const pull = n === 1 ? (opts && opts.pull1) || 'right' : i % 2 ? 'left' : 'right'; front(-w / 2 + i * dw, -w / 2 + (i + 1) * dw, y0, y1, zf, pull, opts); } };
+  if (T0.cab) { const top = T0.ctop ? 0.125 : 0, toe = T0.upper ? 0 : 0.33, zf = d / 2 - (T0.ctop ? 0.08 : 0) - 0.05, door = sty(it, 'door', st);
+    if (T0.upper && door === 'open') { for (let k = 0; k < 3; k++) box(w, 0.1, d, cabM, 0, k * (h - 0.1) / 2, 0, g); return; }
     if (toe) box(w - 0.05, toe, d - 0.3, M('#2c2c2c'), 0, 0, -0.1, g);
-    box(w - 0.02, h - top - toe, d - (T0.ctop ? 0.08 : 0), cab, 0, toe, -(T0.ctop ? 0.04 : 0), g);
-    const nDoors = Math.max(1, Math.round(w / 1.5)); for (let i = 1; i < nDoors; i++) box(0.02, h - top - toe - 0.15, 0.02, M('#000000', {op: 0.22}), -w / 2 + i * w / nDoors, toe + 0.05, d / 2 - (T0.ctop ? 0.08 : 0) + 0.005, g);
-    if (T0.ctop) { const over = T0.seats ? 1 : 0; box(w + 0.06, top, d + 0.06 + over, M(st.counter, {rough: 0.25}), 0, h - top, over / 2, g);
-      for (let i = 0; i < (T0.sinks || 0); i++) { const sxp = -w / 2 + w * (i + 0.5) / T0.sinks; box(Math.min(1.6, w / T0.sinks * 0.6), 0.02, d * 0.5, T0.g === 'Bath' ? white : steel, sxp, h + 0.002, 0.05, g); cyl(0.04, 0.04, 0.7, steel, sxp, h, -d / 2 + 0.25); }
+    box(w - 0.02, h - top - toe, zf + d / 2 - 0.006, cabM, 0, toe, (zf - d / 2) / 2 - 0.003, g); box(w - 0.04, h - top - toe - 0.02, 0.004, carcM, 0, toe + 0.01, zf - 0.002, g);
+    const y0 = toe, y1 = h - top;
+    if (T0.upper || y1 - y0 > 4) doorsRow(y0, y1, zf);
+    else if (T0.sinks && T0.g === 'Bath') { box(w, 0.4, 0.04, cabM, 0, y1 - 0.42, zf + 0.02, g); doorsRow(y0, y1 - 0.45, zf); }
+    else if (T0.sinks) { front(-w / 2, w / 2, y1 - 0.55, y1, zf, 'center', {noHw: true}); doorsRow(y0, y1 - 0.55, zf); }
+    else if (w <= 2.1 && !/island/.test(it.t)) { const n = 3, hh = (y1 - y0) / n; for (let i = 0; i < n; i++) front(-w / 2, w / 2, y0 + i * hh, y0 + (i + 1) * hh, zf, 'center'); }
+    else { front(-w / 2, w / 2, y1 - 0.55, y1, zf, 'center'); doorsRow(y0, y1 - 0.55, zf); }
+    if (T0.ctop) { const over = T0.seats ? 1 : 0, ctM = M(sty(it, 'counter', st), {rough: 0.25}); box(w + 0.06, top, d + 0.06 + over, ctM, 0, h - top, over / 2, g);
+      const sp = sty(it, 'splash', st), kit = T0.g === 'Kitchen' && !/island/.test(it.t);
+      if (kit && sp !== 'none') { const H = 1.5, gm = new T.BoxGeometry(w + 0.06, H, 0.03), uv = gm.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w + 0.06), uv.getY(i) * H); add(gm, sp === 'match' ? ctM : M('#ffffff', {map: 's:' + sp, rough: 0.3}), 0, h + H / 2, -d / 2 + 0.015, g); }
+      else if (T0.g === 'Bath') box(w + 0.06, 0.33, 0.06, ctM, 0, h, -d / 2 + 0.03, g);
+      const fauM = hwM; for (let i = 0; i < (T0.sinks || 0); i++) { const sxp = -w / 2 + w * (i + 0.5) / T0.sinks; box(Math.min(1.6, w / T0.sinks * 0.6), 0.02, d * 0.5, T0.g === 'Bath' ? white : steel, sxp, h + 0.002, 0.05, g);
+        cyl(0.04, 0.04, T0.g === 'Bath' ? 0.55 : 0.95, fauM, sxp, h, -d / 2 + 0.3); box(0.06, 0.05, T0.g === 'Bath' ? 0.4 : 0.55, fauM, sxp, h + (T0.g === 'Bath' ? 0.5 : 0.9), -d / 2 + 0.3 + (T0.g === 'Bath' ? 0.2 : 0.27), g); }
       if (T0.seats) for (let i = 0; i < Math.floor(w / 2); i++) { const sxp = -w / 2 + (i + 0.5) * w / Math.floor(w / 2); cyl(0.6, 0.6, 0.12, fab, sxp, 2.4, d / 2 + 1.3); cyl(0.06, 0.06, 2.4, black, sxp, 0, d / 2 + 1.3); } }
     return; }
+  // appliances: finish + type
+  const fin = sty(it, 'appl', st), panel = fin === 'panel';
+  const apM = panel ? cabM : M(fin === 'black' ? '#3b3d40' : fin === 'white' ? '#f1f1ef' : fin === 'slate' ? '#6b6e70' : '#c4c8cc', {rough: fin === 'white' ? 0.3 : 0.35, metal: fin === 'white' ? 0 : 0.55});
+  const handleM = panel ? hwM : M(fin === 'black' ? '#1d1e20' : fin === 'white' ? '#d8d8d6' : '#9a9ea3', {metal: 0.8, rough: 0.3});
+  const vbar = (x, y, L, z) => box(0.06, L, 0.1, handleM, x, y, z, g), hbar = (x, y, L, z) => box(L, 0.06, 0.1, handleM, x, y, z, g);
+  const gap = (x, y, ww, hh, z) => box(ww, hh, 0.02, black, x, y, z, g);
   switch (it.t) {
     case 'toilet': box(w * 0.9, 1.25, 0.6, white, 0, 1.25, -d / 2 + 0.3, g); cyl(0.42, 0.3, 1.25, white, 0, 0, 0.25, w / 0.95, 1.25); cyl(0.44, 0.44, 0.06, white, 0, 1.25, 0.25, w / 0.95, 1.3); break;
     case 'tub': box(w, h, d, white, 0, 0, 0, g); box(w - 0.5, 0.02, d - 0.45, M('#d7e7f1', {rough: 0.1}), 0, h - 0.04, 0, g); break;
     case 'freetub': cyl(0.5, 0.42, h, white, 0, 0, 0, w, d); cyl(0.46, 0.46, 0.02, M('#d7e7f1', {rough: 0.1}), 0, h - 0.05, 0, w * 0.95, d * 0.9); break;
     case 'shower': case 'shower36': box(w, h, d, M('#e5e5e3', {rough: 0.35}), 0, 0, 0, g); box(w, 6.5, 0.04, M('#cfe9f7', {op: 0.22, rough: 0.05}), 0, h, d / 2 - 0.02, g).castShadow = false; box(0.05, 6.5, 0.05, steel, w / 2 - 0.03, h, d / 2 - 0.02, g);
       cyl(0.03, 0.03, 0.8, steel, 0, 6.2, -d / 2 + 0.3); cyl(0.3, 0.3, 0.04, steel, 0, 6.6, -d / 2 + 0.55); break;
-    case 'range': box(w, h - 0.05, d, steel, 0, 0, 0, g); box(w, 0.05, d, black, 0, h - 0.05, 0, g); [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => cyl(0.28, 0.28, 0.03, M('#444'), a * w / 4.5, h, b * d / 5)); box(w, 0.6, 0.2, steel, 0, h, -d / 2 + 0.1, g); box(w - 0.4, 1.4, 0.03, black, 0, 0.5, d / 2, g); break;
-    case 'fridge': box(w, h, d, steel, 0, 0, 0, g); box(0.02, h - 0.2, 0.02, black, 0, 0.1, d / 2 + 0.005, g); box(0.06, 1.6, 0.1, M('#9a9ea3', {metal: 0.8, rough: 0.3}), -0.2, 3.2, d / 2 + 0.06, g); box(0.06, 1.6, 0.1, M('#9a9ea3', {metal: 0.8, rough: 0.3}), 0.2, 3.2, d / 2 + 0.06, g); break;
-    case 'dw': box(w, h, d, steel, 0, 0, 0, g); box(w - 0.2, 0.06, 0.08, black, 0, h - 0.4, d / 2 + 0.04, g); break;
+    case 'range': { const v = it.variant || 'gas', zf = d / 2; box(w, h - 0.08, d, apM, 0, 0, 0, g);
+      if (v === 'induction') { box(w, 0.06, d, M('#141414', {rough: 0.08, metal: 0.2}), 0, h - 0.08, 0, g); [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => cyl(0.3, 0.3, 0.005, M('#555', {rough: 0.3}), a * w / 4.5, h - 0.02, b * d / 5)); }
+      else { box(w, 0.06, d, black, 0, h - 0.08, 0, g); [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => { cyl(0.26, 0.26, 0.04, M('#333'), a * w / 4.5, h - 0.03, b * d / 5); box(w / 2 - 0.1, 0.06, 0.05, M('#111'), a * w / 4.5, h, b * d / 5, g); });
+        box(w, v === 'pro' ? 0.9 : 0.6, 0.2, apM, 0, h - 0.02, -d / 2 + 0.1, g); }
+      box(w - 0.5, 1.2, 0.03, M('#111', {rough: 0.15}), 0, 0.7, zf, g); hbar(0, 2.1, w - 0.4, zf + 0.06);
+      if (v === 'pro') for (let i = 0; i < 5; i++) cyl(0.07, 0.07, 0.08, handleM, -w / 2 + w * (i + 0.5) / 5, 2.4, zf + 0.04); break; }
+    case 'fridge': { const v = it.variant || 'french', zf = d / 2; box(w, h, d, apM, 0, 0, 0, g);
+      if (v === 'french') { gap(0, 2.35, w, 0.04, zf); gap(0, 2.4, 0.03, h - 2.5, zf); vbar(-0.18, 2.8, 2.2, zf + 0.06); vbar(0.18, 2.8, 2.2, zf + 0.06); hbar(0, 2.05, w * 0.6, zf + 0.06); }
+      else if (v === 'sbs') { gap(-w * 0.08, 0.1, 0.03, h - 0.2, zf); vbar(-w * 0.08 - 0.15, 1.8, 2.6, zf + 0.06); vbar(-w * 0.08 + 0.15, 1.8, 2.6, zf + 0.06); }
+      else if (v === 'top') { gap(0, h * 0.68, w, 0.04, zf); vbar(w / 2 - 0.2, h * 0.72, 1.0, zf + 0.06); vbar(w / 2 - 0.2, h * 0.68 - 2.2, 1.8, zf + 0.06); }
+      else vbar(w / 2 - 0.2, 1.5, 3, zf + 0.06);
+      if (panel) { box(w, h, 0.05, cabM, 0, 0, zf + 0.03, g); } break; }
+    case 'dw': { const zf = d / 2; if (panel) { box(w, h - 0.33, d, carcM, 0, 0.33, 0, g); front(-w / 2, w / 2, 0.33, h, zf - 0.05, 'top'); }
+      else { box(w, h, d, apM, 0, 0, 0, g); hbar(0, h - 0.4, w - 0.3, zf + 0.06); box(w, 0.33, 0.02, black, 0, 0, zf, g); } break; }
+    case 'hood': { const v = it.variant || 'chimney', ceil = (P.wallH || 8) - (it.z ?? 5.25), cM = v === 'wood' ? cabM : v === 'plaster' ? M(st.wall || STYLE0.wall, {rough: 0.9}) : apM;
+      if (v === 'chimney') { box(w, 0.35, d, cM, 0, 0, 0, g); const c = add(new T.CylinderGeometry(0.45, w * 0.62, 0.9, 4), cM, 0, 0.35 + 0.45, -d / 2 + d / 2, g); c.rotation.y = Math.PI / 4; c.scale.set(1, 1, d / w); box(w * 0.38, Math.max(0.3, ceil - 1.25), d * 0.45, cM, 0, 1.25, -d / 2 + d * 0.225, g); }
+      else { const top = Math.max(1, ceil); const c = add(new T.CylinderGeometry(w * 0.42, w * 0.72, top, 4), cM, 0, top / 2, 0, g); c.rotation.y = Math.PI / 4; c.scale.set(1, 1, d / w); box(w + 0.15, 0.2, d + 0.1, cM, 0, 0, 0.05, g); }
+      box(w * 0.8, 0.02, d * 0.7, M('#555', {metal: 0.6, rough: 0.4}), 0, -0.01, 0, g); break; }
     case 'washer': case 'dryer': box(w, h, d, white, 0, 0, 0, g); const dr = add(new T.CylinderGeometry(0.62, 0.62, 0.06, 28), M(it.t === 'washer' ? '#9fb5c4' : '#555', {rough: 0.2}), 0, 1.5, d / 2 + 0.02, g); dr.rotation.x = Math.PI / 2; box(w, 0.5, 0.05, M('#ddd'), 0, h - 0.5, d / 2, g); break;
     case 'sofa': case 'loveseat': case 'chair': { const arm = 0.5; box(w, 1.35, d, fab, 0, 0.25, 0, g); box(w, 1.6, 0.7, fab, 0, 1.15, -d / 2 + 0.35, g); box(arm, 0.8, d, fab, -w / 2 + arm / 2, 1.6, 0, g); box(arm, 0.8, d, fab, w / 2 - arm / 2, 1.6, 0, g);
       const n = it.t === 'chair' ? 1 : it.t === 'loveseat' ? 2 : 3, cw = (w - arm * 2) / n; for (let i = 0; i < n; i++) box(cw - 0.06, 0.35, d - 0.8, M(col || '#8a939b', {rough: 1}), -w / 2 + arm + cw * (i + 0.5), 1.6, 0.35, g);
