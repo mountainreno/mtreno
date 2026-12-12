@@ -1249,10 +1249,11 @@ function bindJobFiles(id, redraw) {
 /* ---- reading a spreadsheet and pulling its costs ---- */
 const COLS = [['date', 'Date', /date|day|when/i], ['vendor', 'Paid to', /vendor|paid\s*to|payee|store|supplier|company|sub\b|contractor|who|from/i],
   ['note', 'Description', /desc|item|note|memo|detail|for\b|what|material|work|product/i], ['cat', 'Category', /cat|type|kind|class|account/i],
-  ['amount', 'Amount', /amount|amt|cost|total|price|paid|spent|expense|\$|sum|debit/i]];
+  ['amount', 'Amount', /^(?!.*paid\s*to)(?=.*(amount|amt|cost|total|price|paid|spent|expense|\$|sum|debit))/i]];
+const AMT_STRICT = /^\s*(total|amount|amt|cost|price)\b/i;
 function guessCat(t) { t = String(t || '').toLowerCase(); if (!t) return '';
   return /sub|labor|labour|wage|crew|helper|install/.test(t) ? 'Subcontractor / labor' : /rent|rental|equip|tool/.test(t) ? 'Equipment rental' : /permit|fee|inspect|license/.test(t) ? 'Permits & fees'
-    : /dump|disposal|haul|trash|landfill/.test(t) ? 'Dump / disposal' : /fuel|gas|travel|mileage|diesel/.test(t) ? 'Fuel / travel' : /material|lumber|supply|supplies|home depot|lowe|paint|tile|drywall|hardware/.test(t) ? 'Materials' : ''; }
+    : /dump|disposal|haul|trash|landfill/.test(t) ? 'Dump / disposal' : /fuel|gas|travel|mileage|diesel/.test(t) ? 'Fuel / travel' : /material|lumber|supply|supplies|home depot|\bhd\b|lowe|paint|sherwin|cost-?less|door|trim|tile|drywall|hardware|floor/.test(t) ? 'Materials' : ''; }
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function sheetDate(v) { if (v instanceof Date && !isNaN(v)) return ymd(new Date(v.getTime() + 3600000)); // spreadsheet dates can land a few seconds before midnight
   if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10);
@@ -1263,7 +1264,8 @@ function guessMap(rows) {
   let best = 0, hdr = 0; rows.slice(0, 30).forEach((r, i) => { const sc = r.filter(c => typeof c === 'string' && COLS.some(([, , re]) => re.test(c))).length; if (sc > best) { best = sc; hdr = i; } });
   const h = rows[hdr] || [], width = Math.max(0, ...rows.slice(0, 200).map(r => r.length)), map = {hdr: best ? hdr : -1}, used = new Set();
   for (const [k, , re] of [COLS[4], COLS[0], COLS[1], COLS[3], COLS[2]]) { // amount first so "material cost" lands on amount
-    let c = -1; for (let j = 0; j < width; j++) if (!used.has(j) && typeof h[j] === 'string' && re.test(h[j])) { c = j; break; }
+    let c = -1; if (k === 'amount') for (let j = 0; j < width; j++) if (typeof h[j] === 'string' && AMT_STRICT.test(h[j])) c = j; // rightmost Total/Amount column
+    if (c < 0) for (let j = 0; j < width; j++) if (!used.has(j) && typeof h[j] === 'string' && re.test(h[j])) { c = j; break; }
     if (k === 'amount' && c < 0) { let bestN = 0; for (let j = 0; j < width; j++) { const n = rows.slice(hdr + 1).filter(r => typeof r[j] === 'number').length; if (n > bestN) { bestN = n; c = j; } } }
     map[k] = c; if (c >= 0) used.add(c); }
   return map;
@@ -1274,8 +1276,12 @@ function sheetRows(rows, m, defCat) {
     const txt = [m.vendor, m.note, m.cat].filter(c => c >= 0).map(c => String(r[c] ?? '')).join(' ') + ' ' + String(r[0] ?? '');
     if (/\b(sub\s*-?\s*total|total|balance|profit|contract|estimate|budget|income|deposit|payment received)\b/i.test(txt)) return;
     const catTxt = m.cat >= 0 ? String(r[m.cat] ?? '') : '', note = m.note >= 0 ? String(r[m.note] ?? '').trim() : '';
-    const cat = EXP_CATS.find(c => c.toLowerCase() === catTxt.trim().toLowerCase()) || guessCat(catTxt) || guessCat(note + ' ' + (m.vendor >= 0 ? r[m.vendor] : '')) || defCat;
-    out.push({row: m.hdr + i + 2, date: m.date >= 0 ? sheetDate(r[m.date]) : '', vendor: m.vendor >= 0 ? String(r[m.vendor] ?? '').trim() : '', note, cat, amount}); });
+    // sheets with one money column per vendor/type (Labor, Home Depot, Misc…) feeding a Total column: use that column's header
+    const H = m.hdr >= 0 ? rows[m.hdr] || [] : [], mapped = [m.date, m.vendor, m.note, m.cat, m.amount];
+    const spread = H.findIndex((hd, j) => !mapped.includes(j) && typeof hd === 'string' && hd.trim() && typeof r[j] === 'number' && r[j] !== 0), colHd = spread >= 0 ? String(H[spread]).trim() : '';
+    const vendor = (m.vendor >= 0 ? String(r[m.vendor] ?? '').trim() : '') || (colHd && !/labor|misc|other/i.test(colHd) ? colHd : '');
+    const cat = EXP_CATS.find(c => c.toLowerCase() === catTxt.trim().toLowerCase()) || guessCat(catTxt) || guessCat(colHd) || guessCat(note + ' ' + vendor) || defCat;
+    out.push({row: m.hdr + i + 2, date: m.date >= 0 ? sheetDate(r[m.date]) : '', vendor, note, cat, amount}); });
   return out;
 }
 async function sheetPull(fid, redraw) {
