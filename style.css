@@ -425,6 +425,7 @@ input.ai-desc{width:100%;font-weight:600}
 .pl-tpl input:focus-visible+span{outline:3px solid color-mix(in srgb,var(--acc) 60%,transparent)}
 .pl-tpl .pl-thumb{aspect-ratio:3/2;margin:0 0 4px}.pl-tpl b{font-size:14px;line-height:1.2}.pl-tpl small{line-height:1.3}
 .modal .card:has(.pl-tpls),.modal .card:has(.pl-cat){max-width:720px;max-height:90vh;overflow:auto}
+.modal .card:has(#m_go),.modal .card:has([data-v]){max-width:900px;max-height:92vh;overflow:auto}
 .pl-top{flex-wrap:nowrap}.pl-name{font-family:Archivo,Inter,sans-serif;font-weight:700;font-size:20px;border-color:transparent;background:transparent;max-width:340px}
 .pl-name:hover,.pl-name:focus{border-color:var(--line);background:var(--pad)}
 .pl-wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}

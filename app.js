@@ -1166,8 +1166,9 @@ function jobView(id) {
       <div><label for="x_c">Category</label><select id="x_c">${EXP_CATS.map(k => `<option>${k}</option>`).join('')}</select></div><div><label for="x_a">Amount</label><input id="x_a" inputmode="decimal" placeholder="0.00"></div>
       <div style="grid-column:1/-1"><label for="x_n">Note (optional)</label><input id="x_n" placeholder="What it was for"></div><div style="grid-column:1/-1"><button class="btn pri">+ Add expense</button></div></form>
      <table class="list sec"><thead><tr><th>Date</th><th>Paid to</th><th class="hm">Category</th><th class="num">Amount</th><th></th></tr></thead><tbody>
-     ${f.xs.map(x => `<tr><td>${esc(fmtD(x.date))}</td><td><b>${esc(x.vendor || '—')}</b>${x.note ? `<div class="note">${esc(x.note)}</div>` : ''}<div class="note sm-only">${esc(x.cat)}</div></td><td class="hm">${esc(x.cat)}</td><td class="num">${money(x.amount)}</td><td class="x"><button class="btn ghost sm" data-xdel="${esc(x.id)}" aria-label="Delete expense">✕</button></td></tr>`).join('') || '<tr><td colspan="5" class="note">No expenses logged yet.</td></tr>'}
+     ${f.xs.map(x => `<tr><td>${esc(fmtD(x.date))}</td><td><b>${esc(x.vendor || '—')}</b>${x.note ? `<div class="note">${esc(x.note)}</div>` : ''}${x.src && S.recs[x.src] ? `<div class="note">📄 from ${esc(S.recs[x.src].name)}</div>` : ''}<div class="note sm-only">${esc(x.cat)}</div></td><td class="hm">${esc(x.cat)}</td><td class="num">${money(x.amount)}</td><td class="x"><button class="btn ghost sm" data-xdel="${esc(x.id)}" aria-label="Delete expense">✕</button></td></tr>`).join('') || '<tr><td colspan="5" class="note">No expenses logged yet.</td></tr>'}
      </tbody>${f.xs.length ? `<tfoot><tr><td colspan="3"><b>Total expenses</b></td><td class="num"><b>${money(f.cost)}</b></td><td></td></tr></tfoot>` : ''}</table></div>
+    ${jobFilesCard(id)}
     ${jobTodosCard(id)}
    </div><div class="rail"><div class="card"><h2>Profit &amp; loss</h2>
     <div class="tl sec"><span>Estimate</span><span>${money(calc(e).total)}</span></div>${cos.map(co => `<div class="tl"><span>${esc(co.no)}</span><span>${money(calc(co).total)}</span></div>`).join('')}
@@ -1181,6 +1182,7 @@ function jobView(id) {
     put('x-' + uid(), {kind: 'exp', job: id, date: $('#x_d').value || today(), vendor: $('#x_v').value.trim(), cat: $('#x_c').value, amount: a, note: $('#x_n').value.trim(), created: new Date().toISOString()}); jobView(id); toast('Expense added'); };
   document.querySelectorAll('[data-xdel]').forEach(b => b.onclick = () => ask('Delete this expense?', () => { put(b.dataset.xdel, null); jobView(id); }));
   bindTodos(() => jobView(id));
+  bindJobFiles(id, () => jobView(id));
   $('#jPdf').onclick = () => jobPdf(id);
 }
 async function jobPdf(id) {
@@ -1193,6 +1195,129 @@ async function jobPdf(id) {
   doc.autoTable({startY: doc.lastAutoTable.finalY + 16, margin: {left: M, right: M}, head: [['Date', 'Paid to', 'Category', 'Note', 'Amount']], body: f.xs.length ? f.xs.map(x => [fmtD(x.date), x.vendor || '', x.cat || '', x.note || '', money(x.amount)]) : [['', 'No expenses logged', '', '', '']], foot: f.xs.length ? [['', '', '', 'Total', money(f.cost)]] : undefined, columnStyles: {4: {halign: 'right'}}, headStyles: {fillColor: [242, 100, 48]}, footStyles: {fillColor: [238, 241, 245], textColor: 20, fontStyle: 'bold'}});
   const name = `${e.no} ${custName(e.cust)} - Job report.pdf`.replace(/[\\/:*?"<>|]/g, '');
   const blob = doc.output('blob'), url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/* =========================================================================
+   Job files — any file stored online per job (Supabase Storage, private bucket "files").
+   Spreadsheets (.xlsx/.xls/.csv) can be read in the app and their costs pulled into Job costs.
+   ========================================================================= */
+const FILE_MAX = 50 * 1024 * 1024;
+const filesFor = job => recs('file').filter(f => f.job === job).sort((a, b) => (b.added || '').localeCompare(a.added || ''));
+const isSheet = n => /\.(xlsx|xlsm|xls|csv)$/i.test(n || '');
+const fSize = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+let xlsxLib = null;
+const loadXlsx = () => xlsxLib || (xlsxLib = new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = ok; s.onerror = () => { xlsxLib = null; no(new Error('Could not load the spreadsheet reader — check your connection.')); }; document.head.appendChild(s); }));
+function jobFilesCard(id) {
+  const fs = filesFor(id);
+  return `<div class="card"><div class="row"><h2>Files</h2><span class="sp"></span><label class="btn pri" for="fl_in" id="fl_lbl">+ Upload files</label><input type="file" id="fl_in" multiple hidden></div>
+   <p class="note">Spreadsheets, PDFs, receipts, permits — stored online with your account, private to you. For a spreadsheet, tap <b>Pull costs</b> to bring its numbers into this job's expenses.</p>
+   ${fs.length ? `<table class="list sec"><tbody>${fs.map(f => `<tr><td><b>${esc(f.name)}</b><div class="note">${fSize(f.size || 0)} · ${esc(fmtD((f.updatedAt || f.added || '').slice(0, 10)))}${f.pulled ? ` · ${f.pulled.n} cost${f.pulled.n === 1 ? '' : 's'} pulled, ${money(f.pulled.total)}` : ''}</div></td>
+     <td class="x" style="white-space:nowrap">${isSheet(f.name) ? `<button class="btn sm" data-fview="${esc(f.id)}">${f.pulled ? 'Update costs' : 'Pull costs'}</button> ` : ''}<button class="btn ghost sm" data-fopen="${esc(f.id)}">Open</button> <button class="btn ghost sm" data-frep="${esc(f.id)}" title="Upload a newer version of this file">Replace</button> <button class="btn ghost sm" data-fdel="${esc(f.id)}" aria-label="Delete file">✕</button></td></tr>`).join('')}</tbody></table>` : '<p class="note sec">No files yet.</p>'}
+   <input type="file" id="fl_rep" hidden></div>`;
+}
+async function fileUpload(file, job, keepId) {
+  if (file.size > FILE_MAX) throw new Error(`${file.name} is over 50 MB`);
+  const ext = (file.name.match(/\.[a-z0-9]{1,6}$/i) || [''])[0].toLowerCase(), path = `${me.id}/${job}/${uid()}${ext}`;
+  const {error} = await sb.storage.from('files').upload(path, file, {contentType: file.type || 'application/octet-stream', upsert: false});
+  if (error) throw new Error(/bucket not found/i.test(error.message) ? 'File storage isn’t set up yet — run supabase/files.sql in Supabase first.' : error.message);
+  const now = new Date().toISOString();
+  if (keepId) { const old = S.recs[keepId]; if (old.path) sb.storage.from('files').remove([old.path]).catch(() => {});
+    await put(keepId, {...old, name: file.name, path, size: file.size, type: file.type, updatedAt: now}); return keepId; }
+  const fid = 'f-' + uid(); await put(fid, {kind: 'file', job, name: file.name, path, size: file.size, type: file.type, added: now}); return fid;
+}
+function bindJobFiles(id, redraw) {
+  const inp = $('#fl_in'); if (!inp) return;
+  inp.onchange = async () => { const files = [...inp.files]; inp.value = ''; let n = 0, ok = 0, last = null;
+    for (const f of files) { n++; $('#fl_lbl').textContent = `Uploading ${n} of ${files.length}…`;
+      try { last = await fileUpload(f, id); ok++; } catch (e) { toast('Not uploaded: ' + (e.message || e)); } }
+    redraw(); if (ok) toast(ok === 1 ? 'File uploaded' : ok + ' files uploaded');
+    if (ok === 1 && files.length === 1 && isSheet(files[0].name)) sheetPull(last, redraw); };
+  document.querySelectorAll('[data-fopen]').forEach(b => b.onclick = async () => { const f = S.recs[b.dataset.fopen];
+    const w = window.open('', '_blank'); const {data, error} = await sb.storage.from('files').createSignedUrl(f.path, 3600, {download: f.name});
+    if (error) { if (w) w.close(); toast('Could not open: ' + error.message); return; } if (w) w.location = data.signedUrl; else location.href = data.signedUrl; });
+  document.querySelectorAll('[data-fview]').forEach(b => b.onclick = () => sheetPull(b.dataset.fview, redraw));
+  document.querySelectorAll('[data-fdel]').forEach(b => b.onclick = () => { const f = S.recs[b.dataset.fdel], pulled = recs('exp').filter(x => x.src === b.dataset.fdel);
+    ask(`Delete ${f.name}?${pulled.length ? ` The ${pulled.length} cost${pulled.length === 1 ? '' : 's'} pulled from it will be removed from this job too.` : ''}`, async () => {
+      pulled.forEach(x => put(x.id, null)); if (f.path) await sb.storage.from('files').remove([f.path]).catch(() => {}); put(b.dataset.fdel, null); redraw(); toast('File deleted'); }); });
+  const rep = $('#fl_rep'); let repId = null;
+  document.querySelectorAll('[data-frep]').forEach(b => b.onclick = () => { repId = b.dataset.frep; rep.click(); });
+  rep.onchange = async () => { const file = rep.files[0]; rep.value = ''; if (!file || !repId) return; const had = S.recs[repId].pulled;
+    try { toast('Uploading…'); await fileUpload(file, id, repId); redraw(); toast('File replaced'); if (had && isSheet(file.name)) sheetPull(repId, redraw); }
+    catch (e) { toast('Not replaced: ' + (e.message || e)); } };
+}
+
+/* ---- reading a spreadsheet and pulling its costs ---- */
+const COLS = [['date', 'Date', /date|day|when/i], ['vendor', 'Paid to', /vendor|paid\s*to|payee|store|supplier|company|sub\b|contractor|who|from/i],
+  ['note', 'Description', /desc|item|note|memo|detail|for\b|what|material|work|product/i], ['cat', 'Category', /cat|type|kind|class|account/i],
+  ['amount', 'Amount', /amount|amt|cost|total|price|paid|spent|expense|\$|sum|debit/i]];
+function guessCat(t) { t = String(t || '').toLowerCase(); if (!t) return '';
+  return /sub|labor|labour|wage|crew|helper|install/.test(t) ? 'Subcontractor / labor' : /rent|rental|equip|tool/.test(t) ? 'Equipment rental' : /permit|fee|inspect|license/.test(t) ? 'Permits & fees'
+    : /dump|disposal|haul|trash|landfill/.test(t) ? 'Dump / disposal' : /fuel|gas|travel|mileage|diesel/.test(t) ? 'Fuel / travel' : /material|lumber|supply|supplies|home depot|lowe|paint|tile|drywall|hardware/.test(t) ? 'Materials' : ''; }
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function sheetDate(v) { if (v instanceof Date && !isNaN(v)) return ymd(new Date(v.getTime() + 3600000)); // spreadsheet dates can land a few seconds before midnight
+  if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10);
+  const d = new Date(String(v || '')); return isNaN(d) || !String(v || '').trim() ? '' : new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+const isMoney = v => typeof v === 'number' ? isFinite(v) : /^\s*\(?-?\$?\s*-?[\d,]+(\.\d+)?\)?\s*$/.test(String(v ?? ''));
+const toAmt = v => { if (typeof v === 'number') return v; const s = String(v ?? ''); const n = num(s); return /^\s*\(.*\)\s*$/.test(s) ? -Math.abs(n) : n; };
+function guessMap(rows) {
+  let best = 0, hdr = 0; rows.slice(0, 30).forEach((r, i) => { const sc = r.filter(c => typeof c === 'string' && COLS.some(([, , re]) => re.test(c))).length; if (sc > best) { best = sc; hdr = i; } });
+  const h = rows[hdr] || [], width = Math.max(0, ...rows.slice(0, 200).map(r => r.length)), map = {hdr: best ? hdr : -1}, used = new Set();
+  for (const [k, , re] of [COLS[4], COLS[0], COLS[1], COLS[3], COLS[2]]) { // amount first so "material cost" lands on amount
+    let c = -1; for (let j = 0; j < width; j++) if (!used.has(j) && typeof h[j] === 'string' && re.test(h[j])) { c = j; break; }
+    if (k === 'amount' && c < 0) { let bestN = 0; for (let j = 0; j < width; j++) { const n = rows.slice(hdr + 1).filter(r => typeof r[j] === 'number').length; if (n > bestN) { bestN = n; c = j; } } }
+    map[k] = c; if (c >= 0) used.add(c); }
+  return map;
+}
+function sheetRows(rows, m, defCat) {
+  const out = []; rows.slice(m.hdr + 1).forEach((r, i) => { if (m.amount < 0) return; const raw = r[m.amount]; if (raw == null || raw === '' || !isMoney(raw)) return;
+    const amount = Math.round(toAmt(raw) * 100) / 100; if (!amount) return;
+    const txt = [m.vendor, m.note, m.cat].filter(c => c >= 0).map(c => String(r[c] ?? '')).join(' ') + ' ' + String(r[0] ?? '');
+    if (/\b(sub\s*-?\s*total|total|balance|profit|contract|estimate|budget|income|deposit|payment received)\b/i.test(txt)) return;
+    const catTxt = m.cat >= 0 ? String(r[m.cat] ?? '') : '', note = m.note >= 0 ? String(r[m.note] ?? '').trim() : '';
+    const cat = EXP_CATS.find(c => c.toLowerCase() === catTxt.trim().toLowerCase()) || guessCat(catTxt) || guessCat(note + ' ' + (m.vendor >= 0 ? r[m.vendor] : '')) || defCat;
+    out.push({row: m.hdr + i + 2, date: m.date >= 0 ? sheetDate(r[m.date]) : '', vendor: m.vendor >= 0 ? String(r[m.vendor] ?? '').trim() : '', note, cat, amount}); });
+  return out;
+}
+async function sheetPull(fid, redraw) {
+  const f = S.recs[fid]; if (!f) return;
+  modal(`<h2>${esc(f.name)}</h2><p class="note">Reading the spreadsheet…</p>`);
+  let wb; try { await loadXlsx(); const {data, error} = await sb.storage.from('files').download(f.path); if (error) throw error;
+    wb = XLSX.read(await data.arrayBuffer(), {type: 'array', cellDates: true}); }
+  catch (e) { modal(`<h2>Couldn’t read this file</h2><p>${esc(e.message || String(e))}</p><div class="row"><span class="sp"></span><button class="btn" data-close>Close</button></div>`); return; }
+  const prev = f.map || {}; let sheet = wb.SheetNames.includes(prev.sheet) ? prev.sheet : wb.SheetNames[0], rows, m, view = 'costs';
+  const load = (keep) => { rows = XLSX.utils.sheet_to_json(wb.Sheets[sheet], {header: 1, raw: true, defval: ''}); m = keep && prev.sheet === sheet && prev.amount != null ? {...prev} : guessMap(rows); m.def = m.def || 'Materials'; };
+  load(true);
+  const colName = j => { const h = m.hdr >= 0 && rows[m.hdr] ? String(rows[m.hdr][j] ?? '').trim() : ''; return XLSX.utils.encode_col(j) + (h ? ' — ' + h : ''); };
+  const draw = () => {
+    const width = Math.max(1, ...rows.slice(0, 300).map(r => r.length)), items = sheetRows(rows, m, m.def), total = items.reduce((a, x) => a + x.amount, 0), old = recs('exp').filter(x => x.src === fid);
+    const sel = (k, lbl) => `<div><label for="m_${k}">${lbl}</label><select id="m_${k}" data-m="${k}"><option value="-1">— none —</option>${Array.from({length: width}, (_, j) => `<option value="${j}" ${m[k] === j ? 'selected' : ''}>${esc(colName(j))}</option>`).join('')}</select></div>`;
+    $('#layer .card').innerHTML = `<div class="row"><h2 style="margin:0">${esc(f.name)}</h2><span class="sp"></span><div class="chips"><button class="chip ${view === 'costs' ? 'on' : ''}" data-v="costs">Pull costs</button><button class="chip ${view === 'sheet' ? 'on' : ''}" data-v="sheet">View sheet</button></div></div>
+     ${wb.SheetNames.length > 1 ? `<div class="sec"><label for="m_sheet">Sheet (tab)</label><select id="m_sheet">${wb.SheetNames.map(n => `<option ${n === sheet ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>` : ''}
+     ${view === 'sheet' ? `<div class="sec" style="overflow:auto;max-height:60vh"><table class="list" style="font-size:13px"><tbody>${rows.slice(0, 300).map((r, i) => `<tr><td class="note">${i + 1}</td>${Array.from({length: width}, (_, j) => { const v = r[j]; return `<td${typeof v === 'number' ? ' class="num"' : ''}>${esc(v instanceof Date ? fmtD(sheetDate(v)) : typeof v === 'number' ? (Number.isInteger(v) ? String(v) : v.toFixed(2)) : String(v ?? ''))}</td>`; }).join('')}</tr>`).join('')}</tbody></table>${rows.length > 300 ? `<p class="note">Showing the first 300 of ${rows.length} rows.</p>` : ''}</div>
+      <div class="row sec"><span class="sp"></span><button class="btn" data-close>Close</button></div>` : `
+     <p class="note sec">Tell MTreno which columns hold what. It guessed from your headers — fix any that are wrong. Rows with no amount, and rows that say “total”, are skipped.</p>
+     <div class="sec" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
+      <div><label for="m_hdr">Header row</label><select id="m_hdr" data-m="hdr"><option value="-1">No header row</option>${rows.slice(0, 30).map((r, i) => `<option value="${i}" ${m.hdr === i ? 'selected' : ''}>Row ${i + 1}: ${esc(r.filter(c => c !== '').slice(0, 3).join(' · ').slice(0, 40))}</option>`).join('')}</select></div>
+      ${sel('amount', 'Amount (required)')}${sel('date', 'Date')}${sel('vendor', 'Paid to')}${sel('note', 'Description')}${sel('cat', 'Category')}
+      <div><label for="m_def">Category when unclear</label><select id="m_def">${EXP_CATS.map(c => `<option ${c === m.def ? 'selected' : ''}>${c}</option>`).join('')}</select></div></div>
+     <div class="sec" style="overflow:auto;max-height:42vh"><table class="list" style="font-size:13px"><thead><tr><th>Row</th><th>Date</th><th>Paid to</th><th>Description</th><th>Category</th><th class="num">Amount</th></tr></thead><tbody>
+      ${items.map(x => `<tr><td class="note">${x.row}</td><td>${esc(x.date ? fmtD(x.date) : '—')}</td><td>${esc(x.vendor || '—')}</td><td>${esc(x.note)}</td><td>${esc(x.cat)}</td><td class="num">${money(x.amount)}</td></tr>`).join('') || `<tr><td colspan="6" class="note">${m.amount < 0 ? 'Pick the Amount column above.' : 'No cost rows found with these settings.'}</td></tr>`}
+      </tbody>${items.length ? `<tfoot><tr><td colspan="5"><b>${items.length} cost${items.length === 1 ? '' : 's'}</b></td><td class="num"><b>${money(total)}</b></td></tr></tfoot>` : ''}</table></div>
+     ${old.length ? `<p class="note sec">This replaces the ${old.length} cost${old.length === 1 ? '' : 's'} (${money(old.reduce((a, x) => a + num(x.amount), 0))}) pulled from this file last time. Expenses you typed in by hand aren’t touched.</p>` : ''}
+     <div class="row sec"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="m_go" ${items.length ? '' : 'disabled'}>${old.length ? 'Update' : 'Add'} ${items.length} cost${items.length === 1 ? '' : 's'} to this job</button></div>`}`;
+    const L = $('#layer');
+    L.querySelectorAll('[data-close]').forEach(b => b.onclick = () => L.innerHTML = '');
+    L.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { view = b.dataset.v; draw(); });
+    const sh = $('#m_sheet'); if (sh) sh.onchange = () => { sheet = sh.value; load(false); draw(); };
+    L.querySelectorAll('[data-m]').forEach(s => s.onchange = () => { m[s.dataset.m] = +s.value; draw(); });
+    const df = $('#m_def'); if (df) df.onchange = () => { m.def = df.value; draw(); };
+    const go = $('#m_go'); if (go) go.onclick = () => { const now = new Date().toISOString();
+      old.forEach(x => put(x.id, null));
+      items.forEach(x => put('x-' + uid(), {kind: 'exp', job: f.job, src: fid, date: x.date || today(), vendor: x.vendor, cat: x.cat, amount: x.amount, note: x.note, created: now}));
+      put(fid, {...S.recs[fid], map: {...m, sheet}, pulled: {n: items.length, total: Math.round(total * 100) / 100, at: now}});
+      L.innerHTML = ''; redraw(); toast(`${items.length} cost${items.length === 1 ? '' : 's'} ${old.length ? 'updated' : 'added'} from ${f.name}`); };
+  };
+  draw();
 }
 
 /* =========================================================================
