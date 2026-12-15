@@ -48,7 +48,7 @@ async function go() {
   const e = data.estimate, co = data.company || {}, c = calc(e), lines = custLines(e), isCO = e.kind === 'co', isInv = e.kind === 'inv', par = data.parent || {}, prior = (data.priorChanges || []).reduce((a, x) => a + calc(x).total, 0), orig = isCO ? calc(par).total : 0, word = isCO ? 'change order' : 'estimate';
   document.title = `${e.no} · ${co.company || 'Estimate'}`;
   if (isInv) return invoice(data, e, co, c);
-  $('#hd').innerHTML = `${co.logo ? `<img src="${esc(co.logo)}" alt="">` : ''}<div><b style="font-family:Archivo;font-size:18px;color:#1F3A5F">${esc(co.company || '')}</b><div class="ct">${esc(co.address || '')}</div><div class="ct">${esc([co.phone, co.email].filter(Boolean).join(' · '))}</div></div>`;
+  $('#hd').innerHTML = `${co.logo ? `<img src="${esc(co.logo)}" alt="">` : ''}<div><b style="font-family:Archivo;font-size:18px;color:#1F3A5F">${esc(co.company || '')}</b><div class="ct">${esc([co.phone, co.email].filter(Boolean).join(' · '))}</div></div>`;
   const done = e.status === 'Approved' || e.status === 'Declined';
   const expired = !done && e.valid && e.valid < MRR.today();
   $('#app').innerHTML = `
