@@ -1166,7 +1166,7 @@ function jobView(id) {
       <div><label for="x_c">Category</label><select id="x_c">${EXP_CATS.map(k => `<option>${k}</option>`).join('')}</select></div><div><label for="x_a">Amount</label><input id="x_a" inputmode="decimal" placeholder="0.00"></div>
       <div style="grid-column:1/-1"><label for="x_n">Note (optional)</label><input id="x_n" placeholder="What it was for"></div><div style="grid-column:1/-1"><button class="btn pri">+ Add expense</button></div></form>
      <table class="list sec"><thead><tr><th>Date</th><th>Paid to</th><th class="hm">Category</th><th class="num">Amount</th><th></th></tr></thead><tbody>
-     ${f.xs.map(x => `<tr><td>${esc(fmtD(x.date))}</td><td><b>${esc(x.vendor || '—')}</b>${x.note ? `<div class="note">${esc(x.note)}</div>` : ''}${x.src && S.recs[x.src] ? `<div class="note">📄 from ${esc(S.recs[x.src].name)}</div>` : ''}<div class="note sm-only">${esc(x.cat)}</div></td><td class="hm">${esc(x.cat)}</td><td class="num">${money(x.amount)}</td><td class="x"><button class="btn ghost sm" data-xdel="${esc(x.id)}" aria-label="Delete expense">✕</button></td></tr>`).join('') || '<tr><td colspan="5" class="note">No expenses logged yet.</td></tr>'}
+     ${f.xs.map(x => `<tr><td>${esc(fmtD(x.date))}</td><td><b>${esc(x.vendor || '—')}</b>${x.note ? `<div class="note">${esc(x.note)}</div>` : ''}${x.src && S.recs[x.src] ? `<div class="note">📄 from ${esc(S.recs[x.src].name)}</div>` : ''}${subOf(x) && S.recs[subOf(x)] ? `<div class="note"><a href="#${esc(subOf(x))}">👷 in ${esc(S.recs[subOf(x)].name || 'contractor')}'s payments</a></div>` : ''}<div class="note sm-only">${esc(x.cat)}</div></td><td class="hm">${esc(x.cat)}</td><td class="num">${money(x.amount)}</td><td class="x"><button class="btn ghost sm" data-xdel="${esc(x.id)}" aria-label="Delete expense">✕</button></td></tr>`).join('') || '<tr><td colspan="5" class="note">No expenses logged yet.</td></tr>'}
      </tbody>${f.xs.length ? `<tfoot><tr><td colspan="3"><b>Total expenses</b></td><td class="num"><b>${money(f.cost)}</b></td><td></td></tr></tfoot>` : ''}</table></div>
     ${jobFilesCard(id)}
     ${jobTodosCard(id)}
@@ -1179,7 +1179,10 @@ function jobView(id) {
     ${cats.length ? `<div class="bars sec">${cats.map(([k, v]) => `<div class="bar-r"><span>${esc(k)}</span><div class="bar"><i style="width:${Math.max(2, v / f.cost * 100)}%"></i></div><span class="num">${Math.round(v / f.cost * 100)}%</span></div>`).join('')}</div>` : ''}
     <div class="tl b sec"><span>Collected so far</span><span>${money(f.paid)}</span></div></div></div></div>`;
   $('#xAdd').onsubmit = ev => { ev.preventDefault(); const a = num($('#x_a').value); if (!a) { toast('Enter an amount'); return; }
-    put('x-' + uid(), {kind: 'exp', job: id, date: $('#x_d').value || today(), vendor: $('#x_v').value.trim(), cat: $('#x_c').value, amount: a, note: $('#x_n').value.trim(), created: new Date().toISOString()}); jobView(id); toast('Expense added'); };
+    const vend = $('#x_v').value.trim(), sub = subFor(vend);
+    put('x-' + uid(), {kind: 'exp', job: id, date: $('#x_d').value || today(), vendor: vend, ...(sub ? {sub} : {}), cat: $('#x_c').value, amount: a, note: $('#x_n').value.trim(), created: new Date().toISOString()}); jobView(id);
+    toast(sub ? `Expense added — also under ${S.recs[sub].name || 'the contractor'}'s payments` : 'Expense added'); };
+  $('#x_v').onchange = () => { if (subFor($('#x_v').value)) $('#x_c').value = 'Subcontractor / labor'; };
   document.querySelectorAll('[data-xdel]').forEach(b => b.onclick = () => ask('Delete this expense?', () => { put(b.dataset.xdel, null); jobView(id); }));
   bindTodos(() => jobView(id));
   bindJobFiles(id, () => jobView(id));
@@ -1332,7 +1335,7 @@ async function sheetPull(fid, redraw) {
     const df = $('#m_def'); if (df) df.onchange = () => { m.def = df.value; draw(); };
     const go = $('#m_go'); if (go) go.onclick = () => { const now = new Date().toISOString();
       old.forEach(x => put(x.id, null));
-      items.forEach(x => put('x-' + uid(), {kind: 'exp', job: f.job, src: fid, date: x.date || today(), vendor: x.vendor, cat: x.cat, amount: x.amount, note: x.note, created: now}));
+      items.forEach(x => { const sub = subFor(x.vendor); put('x-' + uid(), {kind: 'exp', job: f.job, src: fid, date: x.date || today(), vendor: x.vendor, ...(sub ? {sub} : {}), cat: x.cat, amount: x.amount, note: x.note, created: now}); });
       put(fid, {...S.recs[fid], map: {...m, sheet}, pulled: {n: items.length, total: Math.round(total * 100) / 100, at: now}});
       L.innerHTML = ''; redraw(); toast(`${items.length} cost${items.length === 1 ? '' : 's'} ${old.length ? 'updated' : 'added'} from ${f.name}`); };
   };
@@ -1344,7 +1347,20 @@ async function sheetPull(fid, redraw) {
    ========================================================================= */
 let kq = '';
 const taxMask = v => { const d = String(v || '').replace(/\D/g, ''); return d ? '•••' + d.slice(-4) : ''; };
-const subPays = k => recs('exp').filter(x => x.sub === k.id || (!x.sub && k.name && (x.vendor || '').trim().toLowerCase() === k.name.trim().toLowerCase())).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created || '').localeCompare(a.created || ''));
+// which contractor an expense's "Paid to" means: full name or business name, or a first name only one contractor has
+const nmz = v => String(v || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+let subCache = {key: '', at: 0, ks: [], map: new Map()};
+function subFor(vendor) { const v = nmz(vendor); if (!v) return '';
+  if (Date.now() - subCache.at > 300) { const ks = recs('sub'), key = ks.map(k => k.id + ':' + k.name + ':' + (k.company || '')).join('|');
+    subCache = subCache.key === key ? {...subCache, at: Date.now()} : {key, at: Date.now(), ks, map: new Map()}; }
+  if (subCache.map.has(v)) return subCache.map.get(v);
+  const id = subMatch(subCache.ks, v); subCache.map.set(v, id); return id; }
+function subMatch(ks, v) {
+  const hit = ks.find(k => nmz(k.name) === v || (k.company && nmz(k.company) === v)); if (hit) return hit.id;
+  if (!v.includes(' ')) { const firsts = ks.filter(k => nmz(k.name).split(' ')[0] === v); if (firsts.length === 1) return firsts[0].id; }
+  return ''; }
+const subOf = x => x.sub || subFor(x.vendor);
+const subPays = k => recs('exp').filter(x => x.sub === k.id || (!x.sub && subFor(x.vendor) === k.id)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created || '').localeCompare(a.created || ''));
 const subPaid = (k, yr) => subPays(k).filter(x => !yr || (x.date || '').startsWith(yr)).reduce((a, x) => a + (+x.amount || 0), 0);
 const payYears = list => [...new Set([today().slice(0, 4), ...list.map(x => (x.date || '').slice(0, 4)).filter(Boolean)])].sort().reverse();
 function contractors() {
@@ -1379,7 +1395,7 @@ function subEditor(h) {
       <div><label for="kp_m">Paid by</label><select id="kp_m">${['Check', 'Cash', 'Zelle', 'Venmo', 'Bank transfer', 'Card', 'Other'].map(m => `<option>${m}</option>`).join('')}</select></div>
       <div><label for="kp_j">Job (optional)</label><select id="kp_j"><option value="">No job</option>${jobsOpt.map(e => `<option value="${esc(e.id)}">${esc(`${custName(e.cust) || 'Customer'} — ${e.title || e.no}`)}</option>`).join('')}</select></div>
       <div><label for="kp_n">Note</label><input id="kp_n" placeholder="Check #, what it was for…"></div><div class="x-go"><button class="btn pri">+ Add payment</button></div></form>
-    <p class="note sec">Payments you add here with a job also show in that job's Job costs. Expenses in Job costs paid to "${esc(k.name || 'this name')}" show here too.</p>
+    <p class="note sec">Payments you add here with a job also show in that job's Job costs. Expenses in Job costs paid to "${esc(k.name || 'this name')}"${k.company ? ` or "${esc(k.company)}"` : ''} show here too, so you only enter them once.</p>
     ${xs.length ? `<table class="list sec"><thead><tr><th>Date</th><th>Job</th><th class="hm">Paid by</th><th class="hm">Note</th><th class="num">Amount</th><th></th></tr></thead><tbody>${xs.map(x => `<tr><td>${esc(fmtD(x.date))}</td><td>${x.job && S.recs[x.job] ? `<a href="#j-${esc(x.job)}">${esc(jobLabel(x.job))}</a>` : '—'}</td><td class="hm">${esc(x.method || '')}</td><td class="hm">${esc((x.note || '').replace(/\s*Imported from Work folder spreadsheet\.?/, ''))}</td><td class="num">${money(x.amount)}</td><td class="x"><button class="btn ghost sm" data-kpdel="${esc(x.id)}" aria-label="Delete payment">✕</button></td></tr>`).join('')}</tbody><tfoot><tr><td colspan="4"><b>Total ${yr}</b></td><td class="num"><b>${money(subPaid(k, yr))}</b></td><td></td></tr></tfoot></table>` : `<p class="note sec">No payments in ${yr} yet.</p>`}</div>`;
   bindRows(); fitAll();
   if (!k.name) $('#k_name').focus();
@@ -1588,3 +1604,34 @@ if (window.MTPlans) MTPlans.init({S: () => S, put, recs, custName, fmtD, money, 
 
 boot();
 }
+
+/* =========================================================================
+   Address suggestions — type part of an address, pick it from the list
+   (free OpenStreetMap search by Photon; nearby Treasure Valley results first)
+   ========================================================================= */
+const ADDR_FIELDS = ['c_addr', 'n_addr', 'k_addr', 'f_addr', 'w_addr'];
+const US_ST = {Alabama:'AL',Alaska:'AK',Arizona:'AZ',Arkansas:'AR',California:'CA',Colorado:'CO',Connecticut:'CT',Delaware:'DE',Florida:'FL',Georgia:'GA',Hawaii:'HI',Idaho:'ID',Illinois:'IL',Indiana:'IN',Iowa:'IA',Kansas:'KS',Kentucky:'KY',Louisiana:'LA',Maine:'ME',Maryland:'MD',Massachusetts:'MA',Michigan:'MI',Minnesota:'MN',Mississippi:'MS',Missouri:'MO',Montana:'MT',Nebraska:'NE',Nevada:'NV','New Hampshire':'NH','New Jersey':'NJ','New Mexico':'NM','New York':'NY','North Carolina':'NC','North Dakota':'ND',Ohio:'OH',Oklahoma:'OK',Oregon:'OR',Pennsylvania:'PA','Rhode Island':'RI','South Carolina':'SC','South Dakota':'SD',Tennessee:'TN',Texas:'TX',Utah:'UT',Vermont:'VT',Virginia:'VA',Washington:'WA','West Virginia':'WV',Wisconsin:'WI',Wyoming:'WY','District of Columbia':'DC'};
+function addrLine(p, typedNo) {
+  const no = p.housenumber || (p.street || p.type === 'street' ? typedNo : ''), street = p.street || (p.type === 'street' ? p.name : '');
+  const line1 = [no, street].filter(Boolean).join(' ') || p.name || '', city = p.city || p.town || p.village || p.district || p.county || '';
+  return [line1, city, [US_ST[p.state] || p.state || '', p.postcode || ''].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+}
+function addrAuto(inp) {
+  if (inp.dataset.ac) return; inp.dataset.ac = '1'; inp.setAttribute('autocomplete', 'off');
+  const box = document.createElement('div'); box.className = 'ac-list'; box.hidden = true; inp.insertAdjacentElement('afterend', box); inp.parentElement.classList.add('ac-wrap');
+  let t, seq = 0, opts = [], hi = -1;
+  const show = () => { box.innerHTML = opts.map((o, i) => `<button type="button" class="ac-opt ${i === hi ? 'on' : ''}" data-i="${i}">${esc(o)}</button>`).join('') + (opts.length ? '<div class="ac-foot">Addresses © OpenStreetMap</div>' : ''); box.hidden = !opts.length;
+    box.querySelectorAll('[data-i]').forEach(b => b.onmousedown = e => { e.preventDefault(); pick(+b.dataset.i); }); };
+  const pick = i => { if (!opts[i]) return; inp.value = opts[i]; opts = []; hi = -1; show(); inp.dispatchEvent(new Event('input', {bubbles: true})); inp.dispatchEvent(new Event('change', {bubbles: true})); };
+  inp.addEventListener('input', e => { if (!e.isTrusted) return; clearTimeout(t); const q = inp.value.trim(); if (q.length < 4) { opts = []; show(); return; }
+    t = setTimeout(async () => { const my = ++seq;
+      try { const r = await fetch('https://photon.komoot.io/api/?' + new URLSearchParams({q, limit: '8', lang: 'en', lat: '43.58', lon: '-116.45'}) + '&layer=house&layer=street');
+        const j = await r.json(); if (my !== seq) return; const no = (q.match(/^\s*(\d+[a-z]?)\b/i) || [])[1] || '';
+        opts = [...new Set((j.features || []).filter(f => (f.properties || {}).countrycode === 'US').map(f => addrLine(f.properties, no)).filter(Boolean))].slice(0, 6); hi = -1; show(); }
+      catch (err) { opts = []; show(); } }, 300); });
+  inp.addEventListener('keydown', e => { if (box.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length; show(); }
+    else if (e.key === 'Enter' && hi >= 0) { e.preventDefault(); pick(hi); } else if (e.key === 'Escape') { opts = []; show(); } });
+  inp.addEventListener('blur', () => setTimeout(() => { opts = []; show(); }, 150));
+}
+document.addEventListener('focusin', e => { if (e.target.tagName === 'INPUT' && ADDR_FIELDS.includes(e.target.id)) addrAuto(e.target); });
