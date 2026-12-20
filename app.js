@@ -1252,36 +1252,49 @@ const COLS = [['date', 'Date', /date|day|when/i], ['vendor', 'Paid to', /vendor|
   ['amount', 'Amount', /^(?!.*paid\s*to)(?=.*(amount|amt|cost|total|price|paid|spent|expense|\$|sum|debit))/i]];
 const AMT_STRICT = /^\s*(total|amount|amt|cost|price)\b/i;
 function guessCat(t) { t = String(t || '').toLowerCase(); if (!t) return '';
-  return /sub|labor|labour|wage|crew|helper|install/.test(t) ? 'Subcontractor / labor' : /rent|rental|equip|tool/.test(t) ? 'Equipment rental' : /permit|fee|inspect|license/.test(t) ? 'Permits & fees'
-    : /dump|disposal|haul|trash|landfill/.test(t) ? 'Dump / disposal' : /fuel|gas|travel|mileage|diesel/.test(t) ? 'Fuel / travel' : /material|lumber|supply|supplies|home depot|\bhd\b|lowe|paint|sherwin|cost-?less|door|trim|tile|drywall|hardware|floor/.test(t) ? 'Materials' : ''; }
+  return /sub|labor|labour|contractor|wage|crew|helper|install/.test(t) ? 'Subcontractor / labor' : /rent|rental|equip|tool/.test(t) ? 'Equipment rental' : /permit|fee|inspect|license/.test(t) ? 'Permits & fees'
+    : /dump|disposal|haul|trash|landfill/.test(t) ? 'Dump / disposal' : /fuel|gas|travel|mileage|diesel/.test(t) ? 'Fuel / travel' : /material|lumber|supply|supplies|home depot|\bhd\b|lowe|paint|sherwin|cost-?less|door|trim|tile|drywall|hardware|floor|cabinet|counter|appliance|fixture/.test(t) ? 'Materials' : ''; }
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function sheetDate(v) { if (v instanceof Date && !isNaN(v)) return ymd(new Date(v.getTime() + 3600000)); // spreadsheet dates can land a few seconds before midnight
   if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10);
   const d = new Date(String(v || '')); return isNaN(d) || !String(v || '').trim() ? '' : new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
 const isMoney = v => typeof v === 'number' ? isFinite(v) : /^\s*\(?-?\$?\s*-?[\d,]+(\.\d+)?\)?\s*$/.test(String(v ?? ''));
 const toAmt = v => { if (typeof v === 'number') return v; const s = String(v ?? ''); const n = num(s); return /^\s*\(.*\)\s*$/.test(s) ? -Math.abs(n) : n; };
+const TOTAL_ROW = /^\s*(sub\s*-?\s*total|grand\s*total|net\s*total|total(\s*(cost|costs|expenses?|due))?|balance(\s*due)?|profit|advances?|net\s*expenses?\s*due)\s*:?\s*$/i;
+// does column j hold mostly numbers in the table body (stops at the first Total line, so notes below the table don't count)
+const numCol = (rows, hdr, j) => { let n = 0, t = 0; for (const r of rows.slice(hdr + 1, hdr + 300)) { if (r.some(c => typeof c === 'string' && TOTAL_ROW.test(c))) break; const v = r[j]; if (typeof v === 'number') n++; else if (typeof v === 'string' && v.trim()) t++; } return n > t; };
 function guessMap(rows) {
   let best = 0, hdr = 0; rows.slice(0, 30).forEach((r, i) => { const sc = r.filter(c => typeof c === 'string' && COLS.some(([, , re]) => re.test(c))).length; if (sc > best) { best = sc; hdr = i; } });
   const h = rows[hdr] || [], width = Math.max(0, ...rows.slice(0, 200).map(r => r.length)), map = {hdr: best ? hdr : -1}, used = new Set();
   for (const [k, , re] of [COLS[4], COLS[0], COLS[1], COLS[3], COLS[2]]) { // amount first so "material cost" lands on amount
     let c = -1; if (k === 'amount') for (let j = 0; j < width; j++) if (typeof h[j] === 'string' && AMT_STRICT.test(h[j])) c = j; // rightmost Total/Amount column
-    if (c < 0) for (let j = 0; j < width; j++) if (!used.has(j) && typeof h[j] === 'string' && re.test(h[j])) { c = j; break; }
+    if (c < 0) for (let j = 0; j < width; j++) if (!used.has(j) && typeof h[j] === 'string' && re.test(h[j]) && (k === 'amount' || k === 'date' || !numCol(rows, hdr, j))) { c = j; break; }
     if (k === 'amount' && c < 0) { let bestN = 0; for (let j = 0; j < width; j++) { const n = rows.slice(hdr + 1).filter(r => typeof r[j] === 'number').length; if (n > bestN) { bestN = n; c = j; } } }
     map[k] = c; if (c >= 0) used.add(c); }
   return map;
 }
 function sheetRows(rows, m, defCat) {
-  const out = []; rows.slice(m.hdr + 1).forEach((r, i) => { if (m.amount < 0) return; const raw = r[m.amount]; if (raw == null || raw === '' || !isMoney(raw)) return;
+  const out = [], H = m.hdr >= 0 ? rows[m.hdr] || [] : [], mapped = [m.date, m.vendor, m.note, m.cat, m.amount];
+  // money columns per vendor/type (Labor, Home Depot, Cabinets, Misc…) that feed a Total column
+  const spreadCols = H.map((hd, j) => j).filter(j => !mapped.includes(j) && typeof H[j] === 'string' && H[j].trim() && numCol(rows, m.hdr, j));
+  rows.slice(m.hdr + 1).forEach((r, i) => { if (m.amount < 0) return; const raw = r[m.amount]; if (raw == null || raw === '' || !isMoney(raw)) return;
     const amount = Math.round(toAmt(raw) * 100) / 100; if (!amount) return;
+    if (r.some(c => typeof c === 'string' && TOTAL_ROW.test(c))) return; // Total / Subtotal / Profit lines, wherever the label sits
     const txt = [m.vendor, m.note, m.cat].filter(c => c >= 0).map(c => String(r[c] ?? '')).join(' ') + ' ' + String(r[0] ?? '');
     if (/\b(sub\s*-?\s*total|total|balance|profit|contract|estimate|budget|income|deposit|payment received)\b/i.test(txt)) return;
-    const catTxt = m.cat >= 0 ? String(r[m.cat] ?? '') : '', note = m.note >= 0 ? String(r[m.note] ?? '').trim() : '';
-    // sheets with one money column per vendor/type (Labor, Home Depot, Misc…) feeding a Total column: use that column's header
-    const H = m.hdr >= 0 ? rows[m.hdr] || [] : [], mapped = [m.date, m.vendor, m.note, m.cat, m.amount];
-    const spread = H.findIndex((hd, j) => !mapped.includes(j) && typeof hd === 'string' && hd.trim() && typeof r[j] === 'number' && r[j] !== 0), colHd = spread >= 0 ? String(H[spread]).trim() : '';
-    const vendor = (m.vendor >= 0 ? String(r[m.vendor] ?? '').trim() : '') || (colHd && !/labor|misc|other/i.test(colHd) ? colHd : '');
-    const cat = EXP_CATS.find(c => c.toLowerCase() === catTxt.trim().toLowerCase()) || guessCat(catTxt) || guessCat(colHd) || guessCat(note + ' ' + vendor) || defCat;
-    out.push({row: m.hdr + i + 2, date: m.date >= 0 ? sheetDate(r[m.date]) : '', vendor, note, cat, amount}); });
+    const catTxt = m.cat >= 0 ? String(r[m.cat] ?? '') : '', note = m.note >= 0 ? String(r[m.note] ?? '').trim() : '', who = m.vendor >= 0 ? String(r[m.vendor] ?? '').trim() : '';
+    const rowCat = EXP_CATS.find(c => c.toLowerCase() === catTxt.trim().toLowerCase());
+    const date = m.date >= 0 ? sheetDate(r[m.date]) : '', row = m.hdr + i + 2;
+    const parts = spreadCols.filter(j => typeof r[j] === 'number' && r[j] !== 0), partSum = parts.reduce((a, j) => a + r[j], 0);
+    if (parts.length && Math.abs(partSum - amount) < 0.01) { // split the row: one cost per column, so Home Depot isn't filed as labor
+      parts.forEach(j => { const colHd = String(H[j]).trim(), person = /labor|labour|contractor|sub\b|crew|misc|other/i.test(colHd);
+        const vendor = person ? (who || note) : colHd, n = person && !who ? '' : note;
+        out.push({row, date, vendor, note: n, cat: rowCat || guessCat(colHd) || guessCat(catTxt) || guessCat(n + ' ' + vendor) || defCat, amount: Math.round(r[j] * 100) / 100}); });
+      return; }
+    const spread = parts[0] ?? -1, colHd = spread >= 0 ? String(H[spread]).trim() : '';
+    const vendor = who || (colHd && !/labor|misc|other|contractor/i.test(colHd) ? colHd : '') || (colHd ? note : '');
+    const cat = rowCat || guessCat(catTxt) || guessCat(colHd) || guessCat(note + ' ' + vendor) || defCat;
+    out.push({row, date, vendor, note: vendor === note ? '' : note, cat, amount}); });
   return out;
 }
 async function sheetPull(fid, redraw) {
@@ -1291,7 +1304,7 @@ async function sheetPull(fid, redraw) {
     wb = XLSX.read(await data.arrayBuffer(), {type: 'array', cellDates: true}); }
   catch (e) { modal(`<h2>Couldn’t read this file</h2><p>${esc(e.message || String(e))}</p><div class="row"><span class="sp"></span><button class="btn" data-close>Close</button></div>`); return; }
   const prev = f.map || {}; let sheet = wb.SheetNames.includes(prev.sheet) ? prev.sheet : wb.SheetNames[0], rows, m, view = 'costs';
-  const load = (keep) => { rows = XLSX.utils.sheet_to_json(wb.Sheets[sheet], {header: 1, raw: true, defval: ''}); m = keep && prev.sheet === sheet && prev.amount != null ? {...prev} : guessMap(rows); m.def = m.def || 'Materials'; };
+  const load = (keep) => { rows = XLSX.utils.sheet_to_json(wb.Sheets[sheet], {header: 1, raw: true, defval: ''}); m = keep && prev.sheet === sheet && prev.amount != null && prev.v === 2 ? {...prev} : {...guessMap(rows), v: 2}; m.def = m.def || 'Materials'; };
   load(true);
   const colName = j => { const h = m.hdr >= 0 && rows[m.hdr] ? String(rows[m.hdr][j] ?? '').trim() : ''; return XLSX.utils.encode_col(j) + (h ? ' — ' + h : ''); };
   const draw = () => {
