@@ -338,6 +338,10 @@ main{max-width:1640px}
 .rail .tl{font-size:15px}
 /* narrower laptops: totals go under the line items so descriptions keep their room */
 @media(max-width:1180px){.ed{grid-template-columns:minmax(0,1fr)}.rail{position:static}.rail>.card{max-width:640px;margin-left:auto}}
+/* totals panel scrolls on its own beside the estimate, so you never scroll past the terms to reach it */
+@media(min-width:1181px){.rail{max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}}
+/* tablets & phones: totals / status / send come right after line items and photos, before terms & conditions */
+@media(max-width:1180px){.ed:has(>.ed-main){row-gap:0}.ed-main{display:contents}.ed-main>*{order:0}.ed:has(>.ed-main)>.rail{order:1;margin-top:18px}.ed-main>.after-rail{order:2}}
 /* phones: stack each line item */
 @media(max-width:760px){.items{table-layout:auto}.items th,.items td{width:auto!important}.rail>.card{max-width:none}}
 /* phones: each line item = title / type-qty-unit-✕ / rate ........ amount */
